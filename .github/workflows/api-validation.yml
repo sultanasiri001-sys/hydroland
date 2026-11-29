@@ -653,7 +653,15 @@ jobs:
       - name: Transaction-bound boat and trip compliance contracts
         run: node apps/api/scripts/compliance-transaction-validation.cjs
       - name: Marine registration input and review revision boundaries
-        run: node --test apps/api/scripts/marine-registration.test.cjs
+        run: node --test apps/api/scripts/marine-registration.test.cjs apps/api/scripts/marine-asset-edit.test.cjs
+      - name: Marine draft metadata HTTP authority, rollback and activation concurrency
+        env:
+          NODE_ENV: test
+          MARINE_EDIT_DB_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+          DATABASE_URL: postgresql://hydroland:hydroland@localhost:5433/marine_test
+        run: |
+          psql postgresql://hydroland:hydroland@localhost:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE marine_test'
+          node apps/api/scripts/marine-asset-edit-http-db-e2e.mjs
       - name: Actual SIGTERM drains AI receipts before database shutdown
         run: node apps/api/scripts/agent-shutdown-check.mjs
       - name: Department directors and executive report boundaries without provider traffic

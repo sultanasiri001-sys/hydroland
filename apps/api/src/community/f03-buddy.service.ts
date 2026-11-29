@@ -64,10 +64,17 @@ export class F03BuddyService {
     await tx.$executeRaw`UPDATE "CommunityBuddyRequest" SET status=${status},"respondedAt"=now() WHERE id=${id}`;
     await this.audit.record({actorId:actor,action:'F03_BUDDY_'+status,resource:'CommunityBuddyRequest',resourceId:id,metadata:{programId:r.programId,sourceHash:r.sourceHash,previousStatus:r.status,status,...(status==='ACCEPTED'?{consent:true,safetyAcknowledged:true}:{})}},tx);return {id,status};
   });}
-  async mine(actor:string){return this.programs.serial(actor,async tx=>{
+  async mine(actor:string,query:Record<string,unknown>={}){
+    const page=f03Object(query,['beforeRequestId']);
+    const cursor=page.beforeRequestId??null;
+    if(cursor!==null&&(typeof cursor!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursor)))throw new BadRequestException('Invalid matching history cursor.');
+    return this.programs.serial(actor,async tx=>{
     const memberships=await tx.$queryRaw<Member[]>`SELECT * FROM "CommunityBuddyMembership" WHERE "accountId"::text=${actor} ORDER BY "consentedAt" DESC LIMIT 101`;
-    const requests=await tx.$queryRaw<Match[]>`SELECT * FROM "CommunityBuddyRequest" WHERE "requesterAccountId"::text=${actor} OR "recipientAccountId"::text=${actor} ORDER BY "createdAt" DESC LIMIT 201`;
-    if(memberships.length>100||requests.length>200)throw new ConflictException('Matching history requires pagination.');
+    // Compare native timestamp and ID inside PostgreSQL, preserving sub-millisecond
+    // precision. The cursor subquery is scoped to the current account as well.
+    const rows=await tx.$queryRaw<Match[]>`SELECT * FROM "CommunityBuddyRequest" WHERE ("requesterAccountId"::text=${actor} OR "recipientAccountId"::text=${actor}) AND (${cursor}::text IS NULL OR ("createdAt",id)<(SELECT "createdAt",id FROM "CommunityBuddyRequest" WHERE id=${cursor} AND ("requesterAccountId"::text=${actor} OR "recipientAccountId"::text=${actor}))) ORDER BY "createdAt" DESC,id DESC LIMIT 201`;
+    const requests=rows.slice(0,200),nextRequestCursor=rows.length>200?requests[199].id:null;
+    if(memberships.length>100)throw new ConflictException('Matching membership history requires pagination.');
     const current=new Map<string,string|null>();for(const id of new Set([...memberships.map(m=>m.programId),...requests.map(r=>r.programId)])){try{current.set(id,(await this.buddyProgram(tx,id,true)).sourceHash)}catch{current.set(id,null)}}
     const own=memberships.map(m=>({id:m.id,programId:m.programId,alias:m.alias,region:m.region,state:m.state,revision:m.revision,current:m.state==='ACTIVE'&&current.get(m.programId)===m.sourceHash}));
     const result=[];for(const r of requests){let otherAlias:string|null=null,otherRegion:string|null=null,visible=false;
@@ -79,6 +86,6 @@ export class F03BuddyService {
       }
       result.push({id:r.id,programId:r.programId,status:r.status,current:visible,incoming:r.recipientAccountId===actor,otherAlias,otherRegion,createdAt:r.createdAt,respondedAt:r.respondedAt,canAccept:visible&&r.status==='PENDING'&&r.recipientAccountId===actor,canWithdraw:['PENDING','ACCEPTED'].includes(r.status)});
     }
-    return {memberships:own,requests:result,managedProgramIds:await this.programs.manageable(actor),externalCertificate:false,diveClearance:false};
+    return {memberships:own,requests:result,nextRequestCursor,managedProgramIds:await this.programs.manageable(actor),externalCertificate:false,diveClearance:false};
   });}
 }
