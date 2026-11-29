@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const host = document.getElementById('role-console') || document.querySelector('main');
+  const host = document.getElementById('main') || document.querySelector('main');
   if (!host) return;
   const panel = document.createElement('section');
   panel.className = 'hl-external-integrations';
