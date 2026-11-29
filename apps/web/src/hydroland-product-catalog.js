@@ -16,6 +16,11 @@
     'خيارات المنتج':'Product options','السعر الأساسي':'Base price','المخزون':'Stock','رمز المجموعة مطلوب لربط المقاسات.':'A shared group code links sizes.',
     'رمز المنتج مستخدم. اختر رمزًا آخر.':'Choose a unique SKU.','أدخل سعر خصم أقل من السعر الأساسي.':'Enter a sale price below the regular price.',
     'السعر':'Price','الخصومات':'Discounts','تعديل الخصم':'Edit discount','ر.س':'SAR','حفظ الخصم':'Save discount',
+    'مقارنة قيمة الطلبات':'Compare order values','الفترة الأولى':'First period','الفترة الثانية':'Second period','الفرق (الأولى − الثانية)':'Difference (first − second)',
+    'بداية الفترة الأولى':'First period start','نهاية الفترة الأولى':'First period end','بداية الفترة الثانية':'Second period start','نهاية الفترة الثانية':'Second period end',
+    'مقارنة الفترتين':'Compare periods','تصدير المقارنة':'Export comparison','جارٍ تحميل المقارنة…':'Loading comparison…','لا توجد طلبات في الفترتين.':'No orders in either period.',
+    'حدد تاريخي البداية والنهاية لكل فترة.':'Choose the start and end dates for both periods.','سبق تاريخ النهاية تاريخ البداية.':'The end date precedes the start date.',
+    'تشمل المقارنة جميع طلبات السلع والخدمات في الفترتين بتوقيت الرياض، حسب الحالة الحالية والعملة. القيم لبنود مركزك الأصلية؛ لا تمثل التحصيل أو صافي الإيراد، ولا تُخصم منها المرتجعات.':'Compares all goods and service orders in both periods in Riyadh time, by current status and currency. Values cover your center’s original items; they are not collections or net revenue and do not deduct returns.',
   };
   const locale = window.HydrolandI18n?.createScope('product-catalog', labels);
   const t = key => locale?.t(key) ?? key;
@@ -99,6 +104,64 @@
       return [row.sku,row.nameAr,row.description,d.category,d.brand,d.family,d.size,d.color,d.barcode,sheetPrice(row.priceMinor),sheetPrice(d.salePriceMinor),row.currency,row.stockQuantity,row.status,d.startsAt,d.endsAt,row.kind||'GOODS'];
     })]);
   }
+  // Keep integer strings intact through rendering/export; converting large ledger totals to Number loses cents.
+  function originalValue(value) {
+    const amount=BigInt(value),absolute=amount<0n?-amount:amount;
+    return (amount<0n?'-':'')+(absolute/100n).toString()+'.'+(absolute%100n).toString().padStart(2,'0');
+  }
+  function addOrderComparison(details,api,active) {
+    const panel=document.createElement('section');panel.dataset.orderComparison='';
+    const label=key=>locale?.label(key)??esc(t(key));
+    const dateField=(name,key)=>'<label>'+label(key)+'<input name="'+name+'" type="date" required></label>';
+    const note='تشمل المقارنة جميع طلبات السلع والخدمات في الفترتين بتوقيت الرياض، حسب الحالة الحالية والعملة. القيم لبنود مركزك الأصلية؛ لا تمثل التحصيل أو صافي الإيراد، ولا تُخصم منها المرتجعات.';
+    panel.innerHTML='<h4>'+label('مقارنة قيمة الطلبات')+'</h4><p>'+label(note)+'</p><form>'+
+      ['الفترة الأولى','الفترة الثانية'].map((key,index)=>'<fieldset><legend>'+label(key)+'</legend>'+
+        dateField(index?'compareFrom':'from',index?'بداية الفترة الثانية':'بداية الفترة الأولى')+dateField(index?'compareTo':'to',index?'نهاية الفترة الثانية':'نهاية الفترة الأولى')+'</fieldset>').join('')+
+      '<button type="submit">'+label('مقارنة الفترتين')+'</button><button type="button" data-export-comparison disabled>'+label('تصدير المقارنة')+'</button></form><p role="status"></p><div data-comparison-results></div>';
+    details.append(panel);locale?.bind(panel);
+    const form=panel.querySelector('form'),refresh=form.querySelector('[type=submit]'),exportButton=form.querySelector('[data-export-comparison]'),message=panel.querySelector('[role=status]'),output=panel.querySelector('[data-comparison-results]');
+    let report=null,version=0;
+    const clear=()=>{version++;report=null;refresh.disabled=false;exportButton.disabled=true;message.textContent='';output.replaceChildren()};
+    const statusMessage=key=>locale?locale.setText(message,key):message.textContent=t(key);
+    const statuses={CREATED:'جديد',CONFIRMED:'مؤكد',CANCELLED:'ملغي',FULFILLED:'مكتمل'};
+    form.addEventListener('input',clear);
+    form.addEventListener('change',clear);
+    form.onsubmit=async event=>{
+      event.preventDefault();if(!active()||refresh.disabled)return;
+      clear();const current=version,params=new URLSearchParams(new FormData(form));
+      if([...params.values()].some(value=>!value)){statusMessage('حدد تاريخي البداية والنهاية لكل فترة.');return}
+      if(params.get('from')>params.get('to')||params.get('compareFrom')>params.get('compareTo')){statusMessage('سبق تاريخ النهاية تاريخ البداية.');return}
+      refresh.disabled=true;statusMessage('جارٍ تحميل المقارنة…');
+      try{
+        const response=await api('/store/provider/reports/orders/comparison?'+params),data=await response.json();
+        if(!active()||version!==current)return;
+        if(!response.ok||data.basis!=='ORIGINAL_STORE_ORDER_ITEMS'||!Array.isArray(data.groups))throw Error();
+        const periods=['current','comparison','change'];
+        for(const group of data.groups){
+          const table=document.createElement('table'),caption=document.createElement('caption');
+          caption.innerHTML=esc(group.currency)+' · '+(statuses[group.status]?label(statuses[group.status]):esc(group.status));table.append(caption);
+          const header=document.createElement('thead');header.innerHTML='<tr><td></td>'+['الفترة الأولى','الفترة الثانية','الفرق (الأولى − الثانية)'].map((key,index)=>'<th scope="col">'+label(key)+(index<2?'<br><bdi>'+esc(data[periods[index]].from)+' — '+esc(data[periods[index]].to)+'</bdi>':'')+'</th>').join('');table.append(header);
+          const body=document.createElement('tbody');body.innerHTML='<tr><th scope="row">'+label('طلبات')+'</th>'+periods.map(period=>'<td><bdi>'+esc(group[period].orderCount)+'</bdi></td>').join('')+'</tr>'+
+            '<tr><th scope="row">'+label('قيمة بنود المركز')+'</th>'+periods.map(period=>'<td><bdi>'+esc(originalValue(group[period].totalMinor))+' '+esc(group.currency)+'</bdi></td>').join('')+'</tr>';
+          table.append(body);caption.id='hl-order-comparison-'+crypto.randomUUID();const container=document.createElement('div');container.className='hl-order-comparison-table';container.tabIndex=0;container.setAttribute('role','region');container.setAttribute('aria-labelledby',caption.id);container.append(table);output.append(container);locale?.bind(table);
+        }
+        report=data;exportButton.disabled=false;if(data.groups.length)message.textContent='';else statusMessage('لا توجد طلبات في الفترتين.');
+      }catch{if(active()&&version===current){report=null;output.replaceChildren();statusMessage('تعذر تحميل التقرير.');exportButton.disabled=true}}
+      finally{if(version===current)refresh.disabled=false}
+    };
+    exportButton.onclick=()=>{
+      if(!active()||!report)return;
+      const periods=['current','comparison','change'];
+      downloadCsv('hydroland-order-comparison.csv',[
+        [t(note)],
+        [t('الفترة الأولى'),report.current.from,report.current.to],
+        [t('الفترة الثانية'),report.comparison.from,report.comparison.to],
+        [t('العملة'),t('الحالة'),...['الفترة الأولى','الفترة الثانية','الفرق (الأولى − الثانية)'].flatMap(label=>[t(label)+' · '+t('طلبات'),t(label)+' · '+t('قيمة بنود المركز')])],
+        ...report.groups.map(group=>[group.currency,group.status,...periods.flatMap(period=>[group[period].orderCount,originalValue(group[period].totalMinor)])]),
+      ]);
+    };
+    return ()=>{clear();form.reset()};
+  }
   function addReports(section,getProducts,api,active,provider) {
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=t('تقارير المتجر');details.append(summary);
     const output=document.createElement('div');
@@ -160,7 +223,8 @@
       downloadCsv('hydroland-orders.csv',[[t('رقم الطلب'),t('تاريخ الطلب'),t('الحالة'),t(provider?'قيمة بنود المركز':'قيمة الطلب'),t('العملة')],...filtered().map(o=>[o.id,o.createdAt,o.status,sheetPrice(o.totalMinor),o.currency])]);
     });
     exportOrders.disabled=true;const updateRange=()=>{if(!provider){show();return}version++;orders=[];loaded=false;exportOrders.disabled=true;refresh.disabled=false;output.replaceChildren()};from.onchange=updateRange;to.onchange=updateRange;details.append(output);section.append(details);
-    return ()=>{version++;orders=[];loaded=false;details.open=false;exportOrders.disabled=true;refresh.disabled=false;output.replaceChildren();from.value='';to.value=''};
+    const resetComparison=provider?addOrderComparison(details,api,active):null;
+    return ()=>{version++;orders=[];loaded=false;details.open=false;exportOrders.disabled=true;refresh.disabled=false;output.replaceChildren();from.value='';to.value='';resetComparison?.()};
   }
   function mount(box,api,reload,notify,options={}) {
     const provider=options.role==='provider',active=options.active||(()=>!box.hidden);
@@ -219,5 +283,6 @@
   const styles=document.createElement('style');
   styles.textContent='.hl-catalog-dashboard{margin:1.5rem 0;padding:1rem;border:1px solid #4b8394;border-radius:.8rem}.hl-catalog-dashboard article{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.65rem 0;border-bottom:1px solid #486571}.hl-catalog-dashboard form,.hl-catalog-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.8rem}.hl-catalog-fields{grid-column:1/-1;border:1px solid #507385;border-radius:.5rem;padding:.8rem;min-width:0}.hl-catalog-fields small{grid-column:1/-1}.hl-catalog-dashboard label,.hl-catalog-fields label{display:grid;gap:.3rem}.hl-catalog-dashboard input,.hl-catalog-dashboard textarea,.hl-catalog-fields input{width:100%;min-width:0;box-sizing:border-box}.hl-catalog-dashboard form{margin-top:1rem}.hl-catalog-dashboard button,.hl-catalog-dashboard select{min-height:2.5rem}.hl-catalog-options{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.hl-catalog-options a{padding:.3rem .6rem;border:1px solid currentColor;border-radius:.4rem}.hl-catalog-options [aria-current=true]{font-weight:800;text-decoration:underline}';
   document.head.append(styles);
+  const comparisonStyles=document.createElement('style');comparisonStyles.textContent='[data-order-comparison]{margin-top:1.5rem;padding-top:1rem;border-top:1px solid #486571}[data-order-comparison] fieldset{min-width:0;border:1px solid #507385;border-radius:.5rem;display:grid;gap:.5rem}.hl-order-comparison-table{max-width:100%;overflow-x:auto;margin:1rem 0}.hl-order-comparison-table table{width:100%;border-collapse:collapse}.hl-order-comparison-table th,.hl-order-comparison-table td{padding:.6rem;border:1px solid #507385;text-align:start}.hl-order-comparison-table caption{text-align:start;font-weight:700;margin-bottom:.5rem}.hl-order-comparison-table bdi{white-space:nowrap}';document.head.append(comparisonStyles);
   window.HydrolandProductCatalog={mount,t,esc,editor,discountFields,read,status,group,option,input,productExport};
 })();

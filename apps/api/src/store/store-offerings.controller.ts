@@ -10,6 +10,7 @@ export class StoreOfferingsController {
  @Get('courses') courses(){return this.offers.publicCourses();}
  @UseGuards(AccessTokenGuard) @Post('courses/:id/enroll') enroll(@Req() req:Request,@Param('id') id:string){return this.offers.enroll(req.auth.accountId,id);}
  @UseGuards(AccessTokenGuard) @Get('provider/reports/orders') orderReport(@Req() req:Request,@Query('from') from?:string,@Query('to') to?:string){return this.offers.orderReport(req.auth.accountId,from,to);}
+ @UseGuards(AccessTokenGuard) @Get('provider/reports/orders/comparison') orderComparison(@Req() req:Request,@Query('from') from?:string,@Query('to') to?:string,@Query('compareFrom') compareFrom?:string,@Query('compareTo') compareTo?:string){return this.offers.orderComparison(req.auth.accountId,from,to,compareFrom,compareTo);}
  @UseGuards(AccessTokenGuard) @Get('provider/catalog') catalog(@Req() req:Request){return this.offers.catalog(req.auth.accountId);}
  @UseGuards(AccessTokenGuard,AdminGuard) @Post('admin/catalog/import') importPlatform(@Req() req:Request,@Body() body:Record<string,unknown>){return this.offers.importProducts(req.auth.accountId,body,true);}
  @UseGuards(AccessTokenGuard) @Post('provider/catalog/import') importCenter(@Req() req:Request,@Body() body:Record<string,unknown>){return this.offers.importProducts(req.auth.accountId,body);}
