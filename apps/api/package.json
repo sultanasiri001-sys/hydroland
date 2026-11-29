@@ -21,7 +21,7 @@
     "validate:trip-intelligence": "node scripts/trip-intelligence-validation.mjs",
     "validate:translation": "node scripts/translation-validation.mjs",
     "validate:marine": "node scripts/marine-operations-validation.mjs",
-    "validate:integrations": "node scripts/integration-readiness-validation.mjs && node scripts/late-runtime-uuid-recovery-validation.mjs",
+    "validate:integrations": "node scripts/integration-readiness-validation.mjs && node scripts/late-runtime-uuid-recovery-validation.mjs && node scripts/external-integrations-registry-validation.mjs",
     "validate:admin-affairs": "node scripts/administrative-affairs-validation.mjs",
     "validate:finance": "node scripts/finance-validation.mjs",
     "validate:inventory": "rm -rf .tmp-inventory-validation && tsc src/inventory/inventory-foundation.service.ts src/inventory/inventory-workflow.service.ts src/inventory/inventory-operations.service.ts src/inventory/inventory-governance.service.ts src/inventory/inventory.domain.ts --outDir .tmp-inventory-validation --module commonjs --moduleResolution node --target es2020 --esModuleInterop --skipLibCheck && node scripts/inventory-validation.cjs && rm -rf .tmp-inventory-validation",
