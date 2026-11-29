@@ -71,7 +71,7 @@ async function acceptIssuedSession(next:Session,epoch:number,isCurrent:()=>boole
  try{assertSessionGeneration(epoch);if(!isCurrent())throw new SessionChangedError();const accountId=await identify(next);assertSessionGeneration(epoch);if(!isCurrent())throw new SessionChangedError();return await persistSession({accessToken:next.accessToken,refreshToken:next.refreshToken,accountId,cacheId:randomUUID()},epoch,isCurrent)}
  catch(error){try{await clearSession(epoch)}finally{await discardIssuedSession(next)}throw error}
 }
-export async function startLogin(email:string,password:string,isCurrent:()=>boolean=()=>true):Promise<LoginResult>{
+async function startCredentialLogin(path:'/auth/login'|'/auth/google',body:{email:string;password:string}|{credential:string},isCurrent:()=>boolean):Promise<LoginResult>{
  // The previous account can still own a server session on this installation.
  // Revoke it before a replacement login, including a rotation that finishes during logout.
  const previousEpoch = generation;
@@ -87,7 +87,7 @@ export async function startLogin(email:string,password:string,isCurrent:()=>bool
    previous = current;
  }
  const clearing=clearSession(),epoch=generation;await clearing;assertSessionGeneration(epoch);if(!isCurrent())throw new SessionChangedError();
- const next=await apiFetch<Session|{mfaRequired?:boolean;challengeToken?:string;expiresAt?:string}>('/auth/login',{method:'POST',body:JSON.stringify({email,password})});
+ const next=await apiFetch<Session|{mfaRequired?:boolean;challengeToken?:string;expiresAt?:string}>(path,{method:'POST',body:JSON.stringify(body)});
  if(tokens(next))return{kind:'SESSION',session:await acceptIssuedSession(next,epoch,isCurrent)};
  assertSessionGeneration(epoch);if(!isCurrent())throw new SessionChangedError();
  if(next?.mfaRequired===true&&typeof next.challengeToken==='string'&&next.challengeToken.length>=32){
@@ -95,6 +95,11 @@ export async function startLogin(email:string,password:string,isCurrent:()=>bool
   return{kind:'MFA',challengeToken:pendingMfa.challengeToken,expiresAt:pendingMfa.expiresAt};
  }
  throw new Error('Additional authentication is required.');
+}
+export async function startLogin(email:string,password:string,isCurrent:()=>boolean=()=>true):Promise<LoginResult>{return startCredentialLogin('/auth/login',{email,password},isCurrent)}
+export async function startGoogleLogin(credential:string,isCurrent:()=>boolean=()=>true):Promise<LoginResult>{
+ if(typeof credential!=='string'||credential.length<100||credential.length>20000)throw new Error('Google identity credential unavailable.');
+ return startCredentialLogin('/auth/google',{credential},isCurrent);
 }
 // Preserve the existing password-only API: a challenge is never a session.
 export async function login(email:string,password:string,isCurrent:()=>boolean=()=>true){const result=await startLogin(email,password,isCurrent);if(result.kind==='SESSION')return result.session;cancelMfaLogin();throw new Error('Additional authentication is required.')}

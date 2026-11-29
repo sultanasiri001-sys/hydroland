@@ -1,0 +1,17 @@
+{
+  "reviewedAt": "2026-11-29",
+  "workflowRun": 46238372456,
+  "artifactId": 15301053741,
+  "artifactSha256": "451c449f7d0ae3af149e310a054fe16f1f16f2cd80dc8d9c300f96820f975455",
+  "commit": "eefa262a54d51c145361d10110a075a4b52cd847",
+  "tree": "97a47393a3561562bd1ecc67223d638f344b22a4",
+  "imageSha256": "745becd003bae660913165f0e68ecf8c119f6051181aa26ee88bf779c3eedb83",
+  "image": "ios-native-capabilities.png",
+  "device": "iPhone 17 Pro",
+  "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-4",
+  "nativeUiTestsPassed": 2,
+  "observed": "Title is below the status bar; full title, run button and PASS result are visible without status-bar or edge overlap.",
+  "physicalDeviceAcceptance": false,
+  "productionSigningVerified": false,
+  "storeSubmissionApproved": false
+}

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {router, useLocalSearchParams} from 'expo-router';
-import {cancelMfaLogin, completeMfaLogin, startLogin} from '../src/session';
+import {cancelMfaLogin, completeMfaLogin, startGoogleLogin, startLogin} from '../src/session';
+import {googleNativeConfiguration, nativeGoogleCredential} from '../src/product-google-signin';
 import {safeReturnTo} from '../src/navigation';
 import {productApi} from '../src/product-client';
 import {productError, useProduct} from '../src/product-context';
@@ -14,10 +15,12 @@ export default function Login() {
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [token, setToken] = useState('');
   const [code, setCode] = useState(''), [challenge, setChallenge] = useState<{token: string; expiresAt?: string} | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [googleAvailable, setGoogleAvailable] = useState(false);
   const active = useRef(true), pending = useRef(false), attempt = useRef(0);
   useEffect(() => {active.current = true; return () => {active.current = false; attempt.current++; cancelMfaLogin();};}, []);
+  useEffect(() => {const controller = new AbortController(); void googleNativeConfiguration(controller.signal).then(config => {if (!controller.signal.aborted) setGoogleAvailable(config.enabled);}).catch(() => {}); return () => controller.abort();}, []);
   const changeMode = (next: string) => {attempt.current++; cancelMfaLogin(); setChallenge(null); setCode(''); setToken(''); setPassword(''); setError(''); setMessage(''); setMode(next as Mode);};
-  async function submit(confirmToken = false) {
+  async function submit(confirmToken = false, provider: 'PASSWORD' | 'GOOGLE' = 'PASSWORD') {
     if (pending.current) return;
     pending.current = true; const ticket = ++attempt.current;
     const current = () => active.current && attempt.current === ticket;
@@ -28,7 +31,9 @@ export default function Login() {
           if (challenge.expiresAt && Date.parse(challenge.expiresAt) <= Date.now()) {cancelMfaLogin(); setChallenge(null); setCode(''); throw new Error(t('انتهى تحدي الدخول. ابدأ تسجيل الدخول مرة أخرى.', 'This sign-in challenge expired. Start sign-in again.'));}
           await completeMfaLogin(challenge.token, code, current);
         } else {
-          const result = await startLogin(email.trim(), password, current);
+          const credential = provider === 'GOOGLE' ? await nativeGoogleCredential(current) : null;
+          if (!current() || (provider === 'GOOGLE' && credential === null)) return;
+          const result = provider === 'GOOGLE' ? await startGoogleLogin(credential!, current) : await startLogin(email.trim(), password, current);
           if (!current()) return;
           setPassword('');
           if (result.kind === 'MFA') {setChallenge({token: result.challengeToken, expiresAt: result.expiresAt}); return;}
@@ -58,6 +63,7 @@ export default function Login() {
         {mode === 'LOGIN' || mode === 'REGISTER' ? <Field testID="login-password" label={t('كلمة المرور', 'Password')} secure value={password} onChange={setPassword} maxLength={1024} editable={!busy}/> : null}</> : <><Paragraph>{t('أدخل رمز تطبيق المصادقة أو أحد رموز الاسترداد.', 'Enter your authenticator code or a recovery code.')}</Paragraph><Field testID="login-mfa-code" label={t('رمز المصادقة', 'Authentication code')} value={code} onChange={setCode} secure maxLength={32} editable={!busy}/></>}
       <Notice testID="login-error" error={error}/><Notice testID="login-message" message={message}/>
       <Button testID="login-submit" busy={busy} label={challenge ? t('تأكيد الدخول', 'Verify sign-in') : mode === 'LOGIN' ? t('دخول آمن', 'Sign in securely') : mode === 'REGISTER' ? t('إنشاء حساب', 'Create account') : t('إرسال التعليمات', 'Send instructions')} onPress={() => void submit()}/>
+      {mode === 'LOGIN' && !challenge && googleAvailable ? <Button testID="login-google" kind="quiet" busy={busy} label={t('الدخول باستخدام Google', 'Continue with Google')} onPress={() => void submit(false, 'GOOGLE')}/> : null}
       {challenge ? <Button testID="login-mfa-cancel" kind="quiet" label={t('إلغاء التحدي والبدء مجددًا', 'Cancel challenge and start again')} onPress={() => changeMode('LOGIN')}/> : null}
     </Card>
     {!challenge && (mode === 'RESET' || mode === 'VERIFY') ? <Card title={t('لديك رابط التأكيد؟', 'Already have the confirmation link?')}>

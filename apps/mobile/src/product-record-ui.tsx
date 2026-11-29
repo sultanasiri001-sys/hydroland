@@ -11,6 +11,7 @@ const labels: Record<string, [string, string]> = {
   OPEN: ['مفتوح', 'Open'], CLOSED: ['مغلق', 'Closed'], DRAFT: ['مسودة', 'Draft'], FINALIZED: ['نهائي', 'Finalized'], BLOCKED: ['محجوب', 'Blocked'], NOT_STARTED: ['لم يبدأ', 'Not started'], IN_PROGRESS: ['جارٍ', 'In progress'], COMPETENT: ['متقن', 'Competent'], NEEDS_REVIEW: ['يحتاج مراجعة', 'Needs review'],
   SCHEDULED: ['مجدول', 'Scheduled'], CHECK_IN_OPEN: ['الحضور مفتوح', 'Check-in open'], ELIGIBLE: ['مؤهل', 'Eligible'], APPROVED: ['معتمد', 'Approved'], SETTLED: ['تمت التسوية', 'Settled'], DELIVERED: ['تم التسليم', 'Delivered'], PROVIDER_ACCEPTED: ['قبله المزود', 'Provider accepted'], PENDING_REVIEW: ['بانتظار المراجعة', 'Awaiting review'], NOT_CONNECTED: ['غير مربوط', 'Not connected'], UNKNOWN: ['غير متحقق', 'Unknown'],
   READ: ['مقروء', 'Read'], INACTIVE: ['غير نشط', 'Inactive'], ISSUED: ['صادرة', 'Issued'], REVIEW_REQUIRED: ['تحتاج مراجعة', 'Review required'],
+  SUBMITTED: ['مقدم للمراجعة', 'Submitted for review'], UNDER_REVIEW: ['قيد المراجعة', 'Under review'], RESUBMITTED: ['أُعيد للمراجعة', 'Resubmitted'], MORE_INFORMATION_REQUIRED: ['معلومات إضافية مطلوبة', 'More information required'],
 };
 export function State({value}: {value: unknown}) {
   const {t} = useProduct(); const key = text(value), known = labels[key];

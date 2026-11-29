@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {act, deferred, productWorld, response} from './product-test-runtime.mjs';
+let passed = 0;
+const stamp = '2026-11-27T12:00:00.000Z';
+const program = {id: 'program-1', documentReference: 'QA-F03', version: 2, sourceHash: 'source-v2', titleAr: 'برنامج صناعي', titleEn: 'Synthetic program', contentAr: 'محتوى برنامج صناعي للاختبار', contentEn: 'Synthetic program content', consentAr: 'شروط الموافقة الصناعية', consentEn: 'Synthetic consent terms', privacyAr: 'شروط الخصوصية الصناعية', privacyEn: 'Synthetic privacy terms', safetyAr: 'شروط السلامة الصناعية', safetyEn: 'Synthetic safety terms', validFrom: stamp, validUntil: '2030-01-01T00:00:00.000Z', buddyMatching: true, volunteering: true, academy: false, environment: false};
+const source = {id: 'approved-document', referenceNumber: 'QA-D16-2', version: 2, contentHash: 'sha256:' + 'f'.repeat(64), titleAr: 'مصدر صناعي', titleEn: 'Synthetic source'};
+function fixture(w, {active = true, admin = false} = {}) {
+  if (admin) w.fixture.data.profile.roleAssignments.push({id: 'qa-admin', role: 'ADMIN', status: 'ACTIVE', updatedAt: stamp});
+  const state = {active, posts: [{id: 'post-1', title: 'QA published post', body: 'PUBLIC COMMUNITY CONTENT', status: 'PUBLISHED', updatedAt: stamp, author: {person: {firstName: 'QA'}}}], own: [{id: 'own-1', title: 'QA private draft', body: 'OWN PRIVATE POST', status: 'PENDING_REVIEW', updatedAt: stamp}], registrations: [{id: 'registration-1', status: 'REGISTERED', updatedAt: stamp, event: {title: 'QA volunteer event'}}], requests: [{id: 'engagement-1', subject: 'QA consultation', description: 'QA details', status: 'PENDING'}], programs: [program], memberships: [{id: 'member-self', programId: 'program-1', alias: 'QA alias', region: 'QA region', current: true, state: 'ACTIVE'}], buddyRequests: [{id: 'buddy-request-1', programId: 'program-1', status: 'PENDING', incoming: true, current: true, otherAlias: 'Other alias', otherRegion: 'Other region', canAccept: true, canWithdraw: true}], reports: [{caseId: 'case-1', reportedTitle: 'Reported post', reportedBody: 'RESTRICTED REPORT CONTENT', description: 'Report reason', status: 'CLOSED'}], delayEdit: null, rejectEdit: false, buddyFailure: false};
+  const events = [{id: 'event-1', title: 'QA event', description: 'QA description', locationName: 'QA location', startsAt: '2030-01-01T12:00:00.000Z', endsAt: '2030-01-01T13:00:00.000Z', status: 'PUBLISHED', capacity: 10, program}];
+  w.setHandler((route, init, next) => {
+    if (!route.startsWith('/community')) return next();
+    const method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : {};
+    if (method === 'GET') {
+      const views = {'/community/policy': {active: state.active, noticeAr: 'سياسة المجتمع الصناعية', noticeEn: 'Synthetic community policy'}, '/community/posts': state.active ? state.posts : [], '/community/events': state.active ? events : [], '/community/posts/mine': state.own, '/community/volunteers/mine': {registrations: state.registrations, approvedMinutes: 0, history: []}, '/community/engagement-requests/mine': state.requests, '/community/admin/posts': state.own, '/community/admin/events': events, '/community/admin/volunteers': state.registrations, '/community/admin/engagement-requests': state.requests, '/community/admin/reports': state.reports, '/community/admin/policy-authoring': {organizationId: 'platform', moderators: [{id: 'mod-1', label: 'Named QA moderator'}]}, '/community/admin/policy-sources': [source], '/community/f03/programs': {programs: state.programs}, '/community/f03/mine': {memberships: state.memberships, requests: state.buddyRequests, managedProgramIds: []}, '/community/f03/programs/program-1/directory': {programId: 'program-1', sourceHash: 'source-v2', members: [{id: 'member-2', alias: 'OPTED IN ALIAS', region: 'REGION ONLY'}]}, '/community/f03/admin/authoring': {organizationId: 'platform', coordinators: [{id: 'coordinator-1', label: 'Named coordinator'}]}, '/community/f03/admin/sources': [source]};
+      return Object.hasOwn(views, route) ? response(views[route]) : response({}, 404);
+    }
+    if (route === '/community/posts' && method === 'POST') {const row = {id: 'created-post', ...body, status: 'PENDING_REVIEW', updatedAt: stamp}; state.own.push(row); return response(row);}
+    if (route === '/community/posts/own-1' && method === 'PATCH') {if (state.delayEdit) return state.delayEdit; if (state.rejectEdit || body.expectedUpdatedAt !== stamp) return response({}, 409); Object.assign(state.own[0], body, {status: 'PENDING_REVIEW'}); return response(state.own[0]);}
+    if (route === '/community/posts/own-1/withdraw') {state.own = []; return response({hidden: true});}
+    if (route === '/community/posts/post-1/report') return response({caseId: 'new-case'});
+    if (route === '/community/admin/posts/purge') return response(body.confirm ? {purged: 1, due: []} : {purged: 0, due: ['expired-post']});
+    if (route === '/community/admin/policy-drafts' || route === '/community/f03/admin/drafts') return response({organizationId: 'platform', documentId: 'new-draft', referenceNumber: 'QA-DRAFT', status: 'DRAFT'});
+    if (route === '/community/f03/programs/program-1/requests' && state.buddyFailure) return response({}, 503);
+    return response({id: 'saved', ...body});
+  });
+  return state;
+}
+async function check(name, run) {const w = await productWorld(); try {await run(w); passed++; console.log('PASS', name);} finally {await w.close();}}
+const mutations = w => w.calls.filter(call => call.route.startsWith('/community') && ['POST', 'PATCH', 'PUT'].includes(call.init.method));
+
+await check('guest community reads published records only and inactive D16 prevents creation', async w => {
+  const state = fixture(w); await w.mount('app/community.tsx'); await w.until(() => w.text().includes('PUBLIC COMMUNITY CONTENT')); assert.equal(w.calls.filter(call => call.route === '/me').length, 0);
+  await w.press('community-tab-MINE'); assert.ok(w.has('sign-in-required')); assert.equal(w.calls.filter(call => call.route.endsWith('/mine')).length, 0);
+  state.active = false; await w.login(); await w.unmount(); await w.mount('app/community.tsx'); await w.until(() => w.has('community-unavailable')); await w.press('community-tab-MINE'); await w.until(() => w.text().includes('OWN PRIVATE POST')); assert.ok(!w.has('post-save')); assert.ok(w.has('post-withdraw-own-1')); assert.equal(mutations(w).length, 0);
+});
+await check('native post create/edit pins revision, suppresses double taps and withdraws from the list', async w => {
+  const state = fixture(w); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-MINE'); await w.input('post-title', 'Native post title'); await w.input('post-body', 'Native post body');
+  await act(async () => {const save = w.find('post-save', 'Pressable').props.onPress; save(); save();}); await w.until(() => state.own.length === 2); await w.until(() => w.has('post-edit-own-1')); assert.equal(mutations(w).filter(call => call.route === '/community/posts').length, 1);
+  await w.press('post-edit-own-1'); await w.input('post-body', 'Updated original post'); await w.press('post-save'); const edit = mutations(w).find(call => call.init.method === 'PATCH'); assert.deepEqual(JSON.parse(edit.init.body), {title: 'QA private draft', body: 'Updated original post', expectedUpdatedAt: stamp});
+  await w.toggle('post-withdraw-confirm-own-1', true); await w.press('post-withdraw-own-1'); assert.ok(!w.text().includes('Updated original post'));
+});
+await check('stale post conflict preserves draft and cannot claim success', async w => {
+  const state = fixture(w); state.rejectEdit = true; await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-MINE'); await w.press('post-edit-own-1'); await w.input('post-body', 'CONFLICTED DRAFT'); await w.press('post-save'); assert.equal(w.find('post-body', 'TextInput').props.value, 'CONFLICTED DRAFT'); assert.equal(state.own[0].body, 'OWN PRIVATE POST'); assert.ok(!w.text().includes('تم إرسال المنشور للمراجعة.'));
+});
+await check('bound volunteer registration requires displayed source consent and preserves independent attendance', async w => {
+  fixture(w); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-EVENTS'); await w.until(() => w.has('volunteer-register-event-1'));
+  assert.ok(w.text().includes(program.privacyAr)); assert.ok(w.text().includes(program.safetyAr)); assert.equal(w.find('volunteer-register-event-1', 'Pressable').props.disabled, true); await w.toggle('volunteer-consent-event-1', true); await w.press('volunteer-register-event-1');
+  assert.deepEqual(JSON.parse(mutations(w).find(call => call.route.endsWith('/event-1/volunteers')).init.body), {programConsent: {sourceHash: 'source-v2', consent: true, safetyAcknowledged: true}});
+  await w.until(() => w.has('volunteer-cancel-registration-1')); await w.toggle('volunteer-cancel-confirm-registration-1', true); await w.press('volunteer-cancel-registration-1'); assert.equal(mutations(w).at(-1).init.method, 'PATCH'); assert.equal(mutations(w).filter(call => call.route.includes('/admin/')).length, 0);
+});
+await check('engagement forms send typed dates and cancellation through the existing contract', async w => {
+  fixture(w); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-REQUESTS'); await w.input('engagement-subject', 'Native meeting request'); await w.input('engagement-description', 'Details entered from native fields'); await w.input('engagement-date', '2030-12-15T15:00:00+03:00'); await w.press('engagement-type-MEETING'); await w.press('engagement-create'); const input = JSON.parse(mutations(w).find(call => call.route === '/community/engagement-requests').init.body); assert.equal(input.type, 'MEETING'); assert.equal(input.requestedFor, '2030-12-15T12:00:00.000Z');
+  await w.toggle('engagement-cancel-confirm-engagement-1', true); await w.press('engagement-cancel-engagement-1'); assert.ok(mutations(w).some(call => call.route.endsWith('/engagement-1/cancel') && call.init.method === 'PATCH'));
+});
+await check('buddy directory uses opted-in aliases, stable replay keys and current program consent', async w => {
+  const state = fixture(w); state.buddyFailure = true; await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-PROGRAMS'); await w.until(() => w.has('buddy-directory-program-1')); await w.press('buddy-directory-program-1'); await w.until(() => w.has('buddy-request-member-2')); assert.ok(w.text().includes('OPTED IN ALIAS')); assert.ok(!w.text().includes('@example.test'));
+  await w.toggle('buddy-request-confirm-member-2', true); await w.press('buddy-request-member-2'); await w.press('buddy-request-member-2'); const attempts = mutations(w).filter(call => call.route.endsWith('/program-1/requests')); assert.equal(attempts.length, 2); assert.deepEqual(JSON.parse(attempts[0].init.body), JSON.parse(attempts[1].init.body)); assert.deepEqual(JSON.parse(attempts[0].init.body).consent, {sourceHash: 'source-v2', consent: true, safetyAcknowledged: true});
+  await w.toggle('buddy-decision-confirm-buddy-request-1', true); await w.press('buddy-accept-buddy-request-1'); assert.equal(JSON.parse(mutations(w).at(-1).init.body).action, 'ACCEPT');
+});
+await check('withdrawal remains available when no current program source permits new acceptance', async w => {
+  const state = fixture(w); state.programs = []; state.buddyRequests[0].canAccept = false; state.buddyRequests[0].current = false; await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-PROGRAMS'); await w.until(() => w.has('buddy-withdraw-buddy-request-1')); assert.ok(!w.has('buddy-accept-buddy-request-1')); await w.toggle('buddy-decision-confirm-buddy-request-1', true); await w.press('buddy-withdraw-buddy-request-1'); assert.deepEqual(JSON.parse(mutations(w).at(-1).init.body), {action: 'WITHDRAW'});
+});
+await check('moderation pins volunteer revision, uses explicit minutes and never invents source authority', async w => {
+  fixture(w, {admin: true}); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-ADMIN'); await w.press('community-admin-tab-VOLUNTEERS'); await w.until(() => w.has('community-review-save-registration-1')); await w.input('community-review-minutes-registration-1', '90'); await w.input('community-review-notes-registration-1', 'Reviewed signed attendance record'); await w.toggle('community-review-confirm-registration-1', true); await w.press('community-review-save-registration-1');
+  const body = JSON.parse(mutations(w).at(-1).init.body); assert.deepEqual(body, {status: 'ATTENDED', expectedUpdatedAt: stamp, approvedMinutes: 90, reviewNotes: 'Reviewed signed attendance record'}); for (const call of mutations(w)) for (const key of ['actorId', 'ownerId', 'moderatorId', 'isAdmin']) assert.equal(Object.hasOwn(JSON.parse(call.init.body), key), false);
+});
+await check('policy activation requires an explicitly chosen approved version and hash; navigation does not activate', async w => {
+  fixture(w, {admin: true}); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-ADMIN'); await w.press('community-admin-tab-POLICY'); await w.until(() => w.has('community-policy-source-approved-document')); assert.equal(mutations(w).length, 0); await w.press('community-policy-source-approved-document'); assert.equal(w.find('community-policy-activate', 'Pressable').props.disabled, true); await w.toggle('community-policy-activate-confirm', true); await w.press('community-policy-activate'); const call = mutations(w).at(-1); assert.equal(call.init.method, 'PUT'); assert.deepEqual(JSON.parse(call.init.body), {documentId: source.id, expectedVersion: source.version, expectedHash: source.contentHash});
+});
+await check('content evidence release and retention purge have separate explicit confirmations', async w => {
+  fixture(w, {admin: true}); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-ADMIN'); await w.press('community-admin-tab-REPORTS'); await w.until(() => w.has('community-release-case-1')); assert.equal(mutations(w).length, 0); await w.toggle('community-release-confirm-case-1', true); await w.press('community-release-case-1'); await w.press('community-purge-preview'); assert.equal(JSON.parse(mutations(w).at(-1).init.body).confirm, false); assert.equal(w.find('community-purge', 'Pressable').props.disabled, true); await w.toggle('community-purge-confirm', true); await w.press('community-purge'); assert.equal(JSON.parse(mutations(w).at(-1).init.body).confirm, true);
+});
+await check('private community records disappear on identity revocation and late read completion', async w => {
+  fixture(w); await w.login(); await w.mount('app/community.tsx'); await w.press('community-tab-MINE'); assert.ok(w.text().includes('OWN PRIVATE POST')); const gate = deferred(); w.setHandler((route, init, next) => route === '/community/posts/mine' ? gate.promise : route === '/community/policy' ? response({active: true}) : route === '/community/posts' ? response([]) : next());
+  await w.press('community-tab-POSTS'); await w.press('community-tab-MINE'); await act(async () => w.load('src/session.ts').clearSession()); gate.resolve(response([{id: 'late', title: 'LATE SECRET', body: 'LATE PRIVATE POST'}])); await w.settle(); assert.ok(!w.text().includes('OWN PRIVATE POST')); assert.ok(!w.text().includes('LATE PRIVATE POST')); assert.ok(w.has('sign-in-required'));
+});
+console.log(`Native community: ${passed}/${passed} PASS (React native trees and isolated HTTP contracts; no production writes or human review claimed).`);

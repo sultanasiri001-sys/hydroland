@@ -16,7 +16,7 @@ export const leaseFor=(tripId,kind,id,revision,accountId='verified-account',now=
 export const packageFor=(tripId,accountId='verified-account',now=Date.now())=>{const briefing={title:'Synthetic private briefing',summary:{notes:'Synthetic notes'}},manifest={schemaVersion:1,tripId,briefingVersion:1,files:[{key:'briefing',checksum:hash(stable(briefing))}],generatedAt:'2026-10-26T00:00:00Z'},checksum=hash(stable(manifest));return{tripId,briefingVersion:1,briefing,manifest,checksum,generatedAt:manifest.generatedAt,accessLease:leaseFor(tripId,'PACKAGE',tripId,checksum,accountId,now)}};
 export const text=node=>typeof node==='string'?node:Array.isArray(node)?node.map(text).join(' '):node&&typeof node==='object'?text(node.props?.children):'';
 export const nodes=node=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(nodes):[node,...nodes(node.props?.children)];
-export function world(notifications={}){
+export function world(notifications={},nativeModules={}){
  const secure=new Map(),files=new Map(),dirs=new Set(),modules=new Map(),calls=[],navigations=[],appListeners=new Set(),timers=new Set();
  let initialFocus=true,handler=null,writeHook=null,digestHook=null,cryptoHook=null,params={tripId:'trip-a'},component=null,tree=null,dirty=false,cursor=0,wall=Date.now(),mono=1000,timeoutOverride=null;
  const states=[],hooks=[],pending=[];
@@ -45,6 +45,7 @@ export function world(notifications={}){
  };
  const jsx=(type,props)=>typeof type==='function'?type(props):({type,props});
  const native={'expo-constants':{__esModule:true,default:{expoConfig:{extra:{eas:{projectId:'synthetic-project'}}}}},'expo-notifications':notifications,'expo-secure-store':secureStore,'expo-file-system':{Directory,File,Paths:{document:'/sandbox'}},'expo-crypto':crypto,react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},'expo-router':{useLocalSearchParams:()=>params,router:{replace:value=>navigations.push(value)},useFocusEffect:fn=>effect(()=>initialFocus?fn():undefined,[fn])},'react-native-safe-area-context':{SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'},'react-native':{Platform:{OS:'android'},SafeAreaView:'SafeAreaView',ScrollView:'ScrollView',Text:'Text',View:'View',Pressable:'Pressable',TextInput:'TextInput',StyleSheet:{create:value=>value},AppState:{addEventListener:(_,fn)=>{appListeners.add(fn);return{remove:()=>appListeners.delete(fn)}}}}};
+ for(const [name,value] of Object.entries(nativeModules)){if(Object.hasOwn(native,name))throw new Error('Cannot replace existing test boundary '+name);native[name]=value}
  const ClockDate=class extends Date{constructor(...args){super(...(args.length?args:[wall]))}static now(){return wall}};
  const localGlobal={atob,performance:{now:()=>++mono}};
  function load(rel){const file=path.resolve(root,rel);if(modules.has(file))return modules.get(file).exports;const mod={exports:{}};modules.set(file,mod);const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
@@ -55,4 +56,16 @@ export function world(notifications={}){
  function render(){if(!component)return null;dirty=false;cursor=0;tree=component();const work=pending.splice(0);work.forEach(fn=>fn());return tree}
  async function settle(){for(let i=0;i<30;i++){await new Promise(resolve=>setImmediate(resolve));if(dirty)render()}return tree}
  return{secure,secureStore,crypto,files,dirs,calls,navigations,load,defaultHandler,setHandler:value=>handler=value,setWriteHook:value=>writeHook=value,setDigestHook:value=>digestHook=value,setCryptoHook:value=>cryptoHook=value,setTimeoutOverride:value=>timeoutOverride=value,clock:()=>({wall,mono}),advance:(ms,wallMs=ms)=>{mono+=ms;wall+=wallMs;for(const timer of timers)timer()},resetAnchors:()=>{modules.delete(path.resolve(root,'src/offline-access.ts'))},disableInitialFocus:()=>{initialFocus=false},mount:(rel='app/trip-day.tsx')=>{component=load(rel).default;return render()},render,settle,tree:()=>tree,navigate:value=>{params=value;return render()},resume:()=>{for(const fn of appListeners)fn('active')},background:()=>{for(const fn of appListeners)fn('background')},unmount:()=>{for(const hook of hooks)hook?.cleanup?.();component=null},login:async(account='A')=>load('src/session.ts').login(account,'synthetic-password'),download:async(trip='trip-a')=>load('src/trip-intelligence.ts').downloadOfflinePackage(trip)};
+}
+
+/** Controlled native audio graph for unit assertions; never evidence of actual SDK execution. */
+export function nativeAudioBoundary(mode='success') {
+ const stats={started:0,rendered:0,stopped:0,disconnected:0};
+ class OfflineAudioContext {
+  constructor(channels,frames,sampleRate){if(mode==='missing')throw new Error('Synthetic native module unavailable');this.numberOfChannels=channels;this.length=frames;this.sampleRate=sampleRate;this.destination={};this.state='suspended';this.source=null}
+  createBuffer(channels,frames,sampleRate){const data=new Float32Array(frames);return{numberOfChannels:channels,length:frames,sampleRate,getChannelData:index=>{if(index!==0)throw Error('Synthetic mono buffer only');return data}}}
+  createBufferSource(){const node={buffer:null,onended:null,connect:destination=>{if(destination!==this.destination)throw Error('Unexpected audio graph destination')},start:()=>{stats.started++},stop:()=>{stats.stopped++},disconnect:()=>{stats.disconnected++}};this.source=node;return node}
+  async startRendering(){if(mode==='timeout')return new Promise(()=>{});if(mode==='failure')throw new Error('Synthetic render failure');stats.rendered++;this.state='closed';const output=this.createBuffer(this.numberOfChannels,this.length,this.sampleRate);output.getChannelData(0).set(this.source.buffer.getChannelData(0));if(mode==='corrupt')output.getChannelData(0)[1]=0;return output}
+ }
+ return{module:{OfflineAudioContext},stats};
 }

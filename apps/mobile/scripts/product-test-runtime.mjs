@@ -27,8 +27,8 @@ export const deferred = () => {let resolve, reject; const promise = new Promise(
 export const response = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), {status, headers: {'Content-Type': 'application/json'}});
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function productWorld() {
-  const fixture = createNativeProductFixture();
+export async function productWorld({nativeModules = {}, fixtureOptions = {}} = {}) {
+  const fixture = createNativeProductFixture(fixtureOptions);
   const server = http.createServer((req, res) => {void fixture.handler(req, res).catch(error => {res.writeHead(500); res.end(String(error));});});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -63,8 +63,14 @@ export async function productWorld() {
     'expo-constants': {__esModule: true, default: {expoConfig: {extra: {}}}},
     'expo-notifications': {},
     'expo-router': {useLocalSearchParams: () => params, useFocusEffect: callback => React.useEffect(() => focus ? callback() : undefined, [callback]), router: {push: target => navigations.push({method: 'push', target}), replace: target => navigations.push({method: 'replace', target})}, Stack: 'Stack'},
-    'react-native': {Platform: {OS: 'android'}, StyleSheet: {create: styles => styles}, AppState: {currentState: 'active', addEventListener: (_, listener) => {appListeners.add(listener); return {remove: () => appListeners.delete(listener)};}}, Linking: {openURL: async url => {opened.push(url);}}, ...Object.fromEntries(['View', 'Text', 'TextInput', 'Pressable', 'ScrollView', 'SafeAreaView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Switch'].map(name => [name, name]))},
+    'react-native': {Platform: {OS: 'android'}, StyleSheet: {create: styles => styles}, AppState: {currentState: 'active', addEventListener: (_, listener) => {appListeners.add(listener); return {remove: () => appListeners.delete(listener)};}}, Linking: {openURL: async url => {opened.push(url);}}, ...Object.fromEntries(['View', 'Text', 'Image', 'TextInput', 'Pressable', 'ScrollView', 'SafeAreaView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Switch'].map(name => [name, name]))},
   };
+  // New native adapters may supply their own controlled boundary. Existing
+  // React, transport, identity and storage behavior cannot be replaced here.
+  for (const [name, value] of Object.entries(nativeModules)) {
+    assert(!Object.hasOwn(native, name), 'Additional native boundary must not replace an existing runtime module: ' + name);
+    native[name] = value;
+  }
   function load(relative) {
     let file = path.isAbsolute(relative) ? relative : path.resolve(root, relative);
     const securityRoot = process.env.D05_SECURITY_ROOT;
@@ -91,7 +97,7 @@ export async function productWorld() {
     const fetch = async (url, init = {}) => {
       const target = new URL(url);
       assert.equal(target.origin, origin, 'No non-loopback provider or production requests are allowed.');
-      const route = target.pathname.replace('/api/v1', ''); calls.push({route, init});
+      const route = target.pathname.replace('/api/v1', ''); calls.push({route, query: target.search, init});
       const next = () => globalThis.fetch(url, init);
       return handler ? handler(route, init, next) : next();
     };

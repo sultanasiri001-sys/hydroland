@@ -1,5 +1,5 @@
 appId: com.hydroland.acceptance
-name: Seven native product journeys in Arabic and English using isolated synthetic HTTP
+name: Native customer, operator, organization, commerce and messaging journeys in Arabic and English using isolated synthetic HTTP
 ---
 - launchApp:
     clearState: true
@@ -16,6 +16,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
       id: login-email
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-email
@@ -42,6 +43,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
             text: '^تسجيل الدخول$'
           direction: UP
           visibilityPercentage: 100
+          centerElement: true
           timeout: 20000
       - tapOn:
           text: '^تسجيل الدخول$'
@@ -54,6 +56,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
       id: login-password
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-password
@@ -74,6 +77,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
             text: '^تسجيل الدخول$'
           direction: UP
           visibilityPercentage: 100
+          centerElement: true
           timeout: 20000
       - tapOn:
           text: '^تسجيل الدخول$'
@@ -92,6 +96,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
       id: login-submit
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-submit
@@ -103,7 +108,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-account
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-account
 - extendedWaitUntil:
@@ -118,8 +124,55 @@ name: Seven native product journeys in Arabic and English using isolated synthet
 - takeScreenshot: product-ar-account
 - scrollUntilVisible:
     element:
+      id: account-tab-PROFESSIONAL
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-PROFESSIONAL
+- extendedWaitUntil:
+    visible:
+      id: professional-license-native-credential
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: professional-credential-native-credential
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-professional
+- scrollUntilVisible:
+    element:
+      id: account-tab-DIVE_LOG
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-DIVE_LOG
+- scrollUntilVisible:
+    element:
+      id: dive-log-native-dive
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-dive-log
+- scrollUntilVisible:
+    element:
+      id: account-tab-ROLES
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-ROLES
+- scrollUntilVisible:
+    element:
+      id: activation-request-submit
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-roles
+- scrollUntilVisible:
+    element:
       id: account-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-screen-back
@@ -131,7 +184,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-credentials
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-credentials
 - extendedWaitUntil:
@@ -148,6 +202,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: credentials-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: credentials-screen-back
@@ -159,7 +214,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-trips
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-trips
 - extendedWaitUntil:
@@ -176,6 +232,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: trips-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: trips-screen-back
@@ -187,7 +244,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-bookings
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-bookings
 - extendedWaitUntil:
@@ -204,6 +262,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: bookings-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: bookings-screen-back
@@ -215,7 +274,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-training
 - extendedWaitUntil:
@@ -232,6 +292,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: training-screen-back
@@ -243,7 +304,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-finance
 - extendedWaitUntil:
@@ -260,6 +322,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-screen-back
@@ -271,7 +334,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-notifications
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -288,9 +352,327 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: notifications-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: notifications-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+# Expanded source flows use isolated GET fixtures; no operational approval or financial POST.
+- scrollUntilVisible:
+    element:
+      id: nav-store
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-store
+- extendedWaitUntil:
+    visible:
+      id: store-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: store-add-native-goods
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- takeScreenshot: product-ar-store
+- tapOn:
+    id: store-add-native-goods
+- scrollUntilVisible:
+    element:
+      id: store-tab-CART
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: store-tab-CART
+- scrollUntilVisible:
+    element:
+      id: store-cart-confirm
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-store-cart
+- scrollUntilVisible:
+    element:
+      id: store-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: store-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-community
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-community
+- extendedWaitUntil:
+    visible:
+      id: community-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: post-report-native-post
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-community
+- scrollUntilVisible:
+    element:
+      id: community-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: community-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-messages
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-messages
+- extendedWaitUntil:
+    visible:
+      id: messages-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: conversation-open-native-conversation
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: conversation-open-native-conversation
+- scrollUntilVisible:
+    element:
+      id: message-body-native-message
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-messages
+- scrollUntilVisible:
+    element:
+      id: voice-policy-blocked
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-voice-policy
+- scrollUntilVisible:
+    element:
+      id: messages-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: messages-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-organization
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-organization
+- extendedWaitUntil:
+    visible:
+      id: organization-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: organization-native-organization
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-organization
+- scrollUntilVisible:
+    element:
+      id: organization-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: organization-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-documents
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-documents
+- extendedWaitUntil:
+    visible:
+      id: documents-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: document-organization-native-document-org
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: document-organization-native-document-org
+- scrollUntilVisible:
+    element:
+      id: document-open-native-document
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-documents
+- scrollUntilVisible:
+    element:
+      id: documents-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: documents-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center
+- extendedWaitUntil:
+    visible:
+      id: center-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-overview-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-center
+- scrollUntilVisible:
+    element:
+      id: center-participation
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-participation
+- extendedWaitUntil:
+    visible:
+      id: participation-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: participation-workspace-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-participation
+- scrollUntilVisible:
+    element:
+      id: participation-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: participation-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-training
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center-training
+- extendedWaitUntil:
+    visible:
+      id: center-training-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-enrollment-native-center-enrollment
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-center-training
+- scrollUntilVisible:
+    element:
+      id: center-training-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-training-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-finance
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center-finance
+- extendedWaitUntil:
+    visible:
+      id: center-finance-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-shift-entry-amount
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-workspace-tab-SHIFT
+    direction: UP
+    timeout: 20000
+- takeScreenshot: product-ar-center-finance
+- scrollUntilVisible:
+    element:
+      id: finance-operations-open
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: finance-operations-open
+- scrollUntilVisible:
+    element:
+      id: finance-refund-source
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-finance-operations
+- scrollUntilVisible:
+    element:
+      id: center-finance-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-finance-screen-back
 - extendedWaitUntil:
     visible:
       id: home-account
@@ -301,7 +683,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-account
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-account
 - extendedWaitUntil:
@@ -316,8 +699,55 @@ name: Seven native product journeys in Arabic and English using isolated synthet
 - takeScreenshot: product-en-account
 - scrollUntilVisible:
     element:
+      id: account-tab-PROFESSIONAL
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-PROFESSIONAL
+- extendedWaitUntil:
+    visible:
+      id: professional-license-native-credential
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: professional-credential-native-credential
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-professional
+- scrollUntilVisible:
+    element:
+      id: account-tab-DIVE_LOG
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-DIVE_LOG
+- scrollUntilVisible:
+    element:
+      id: dive-log-native-dive
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-dive-log
+- scrollUntilVisible:
+    element:
+      id: account-tab-ROLES
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: account-tab-ROLES
+- scrollUntilVisible:
+    element:
+      id: activation-request-submit
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-roles
+- scrollUntilVisible:
+    element:
       id: account-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-screen-back
@@ -329,7 +759,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-credentials
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-credentials
 - extendedWaitUntil:
@@ -346,6 +777,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: credentials-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: credentials-screen-back
@@ -357,7 +789,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-trips
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-trips
 - extendedWaitUntil:
@@ -374,6 +807,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: trips-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: trips-screen-back
@@ -385,7 +819,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-bookings
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-bookings
 - extendedWaitUntil:
@@ -402,6 +837,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: bookings-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: bookings-screen-back
@@ -413,7 +849,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-training
 - extendedWaitUntil:
@@ -430,6 +867,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: training-screen-back
@@ -441,7 +879,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-finance
 - extendedWaitUntil:
@@ -458,6 +897,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-screen-back
@@ -469,7 +909,8 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-notifications
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -486,9 +927,327 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: notifications-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: notifications-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+# Expanded source flows use isolated GET fixtures; no operational approval or financial POST.
+- scrollUntilVisible:
+    element:
+      id: nav-store
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-store
+- extendedWaitUntil:
+    visible:
+      id: store-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: store-add-native-goods
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- takeScreenshot: product-en-store
+- tapOn:
+    id: store-add-native-goods
+- scrollUntilVisible:
+    element:
+      id: store-tab-CART
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: store-tab-CART
+- scrollUntilVisible:
+    element:
+      id: store-cart-confirm
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-store-cart
+- scrollUntilVisible:
+    element:
+      id: store-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: store-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-community
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-community
+- extendedWaitUntil:
+    visible:
+      id: community-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: post-report-native-post
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-community
+- scrollUntilVisible:
+    element:
+      id: community-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: community-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-messages
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-messages
+- extendedWaitUntil:
+    visible:
+      id: messages-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: conversation-open-native-conversation
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: conversation-open-native-conversation
+- scrollUntilVisible:
+    element:
+      id: message-body-native-message
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-messages
+- scrollUntilVisible:
+    element:
+      id: voice-policy-blocked
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-voice-policy
+- scrollUntilVisible:
+    element:
+      id: messages-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: messages-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-organization
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-organization
+- extendedWaitUntil:
+    visible:
+      id: organization-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: organization-native-organization
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-organization
+- scrollUntilVisible:
+    element:
+      id: organization-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: organization-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-documents
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-documents
+- extendedWaitUntil:
+    visible:
+      id: documents-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: document-organization-native-document-org
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: document-organization-native-document-org
+- scrollUntilVisible:
+    element:
+      id: document-open-native-document
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-documents
+- scrollUntilVisible:
+    element:
+      id: documents-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: documents-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center
+- extendedWaitUntil:
+    visible:
+      id: center-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-overview-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-center
+- scrollUntilVisible:
+    element:
+      id: center-participation
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-participation
+- extendedWaitUntil:
+    visible:
+      id: participation-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: participation-workspace-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-participation
+- scrollUntilVisible:
+    element:
+      id: participation-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: participation-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-training
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center-training
+- extendedWaitUntil:
+    visible:
+      id: center-training-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-enrollment-native-center-enrollment
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-center-training
+- scrollUntilVisible:
+    element:
+      id: center-training-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-training-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-finance
+    direction: DOWN
+    centerElement: true
+    timeout: 90000
+- tapOn:
+    id: nav-center-finance
+- extendedWaitUntil:
+    visible:
+      id: center-finance-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-shift-entry-amount
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-workspace-tab-SHIFT
+    direction: UP
+    timeout: 20000
+- takeScreenshot: product-en-center-finance
+- scrollUntilVisible:
+    element:
+      id: finance-operations-open
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: finance-operations-open
+- scrollUntilVisible:
+    element:
+      id: finance-refund-source
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-finance-operations
+- scrollUntilVisible:
+    element:
+      id: center-finance-screen-back
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn:
+    id: center-finance-screen-back
 - extendedWaitUntil:
     visible:
       id: home-account
@@ -499,6 +1258,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: account-logout
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-logout
