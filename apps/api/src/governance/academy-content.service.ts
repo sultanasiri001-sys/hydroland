@@ -100,7 +100,7 @@ export class AcademyContentService {
       const {lessons,...fields}=draft;
       const row=await tx.academyCurriculumVersion.create({data:{id:requestId,offerId,centerOrganizationId:offer.organizationId,courseCode:offer.courseCode,
         version:(latest?.version??0)+1,createdByAccountId:actorId,...fields,
-        lessons:{create:lessons.map(lesson=>({...lesson,id:randomUUID()}))}},select:versionSummary});
+        lessons:{create:lessons.map(lesson=>({...lesson,id:randomUUID(),pdfBytes:lesson.pdfBytes?Uint8Array.from(lesson.pdfBytes):null}))}},select:versionSummary});
       await this.audit.record({actorId,action:'academy.curriculum_drafted',resource:'AcademyCurriculumVersion',resourceId:row.id,metadata:{offerId,centerOrganizationId:offer.organizationId,contentHash:row.contentHash}},tx);
       return row;
     };
