@@ -164,6 +164,16 @@ jobs:
       - run: npm run validate:integrations -w @hydroland/api
       - run: npm run typecheck --workspace=@hydroland/api
       - run: npm run build --workspace=@hydroland/api
+      - name: External integration encrypted credential lifecycle (isolated synthetic fixture)
+        run: node apps/api/scripts/external-integrations-registry-runtime.test.mjs
+      - name: External integration credential lifecycle on isolated PostgreSQL
+        env:
+          CI: "true"
+          NODE_ENV: test
+        run: |
+          psql "postgresql://hydroland:hydroland@localhost:5432/hydroland" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE external_registry_ci'
+          DATABASE_URL="postgresql://hydroland:hydroland@localhost:5432/external_registry_ci" npm --workspace @hydroland/api exec -- prisma db push --skip-generate
+          DATABASE_URL="postgresql://hydroland:hydroland@localhost:5432/external_registry_ci" node apps/api/scripts/external-integrations-registry-postgres-e2e.mjs
       - name: A14 new owner onboarding, hull identity and three-stage document review
         env:
           CI: "true"
