@@ -124,7 +124,17 @@ jobs:
       - run: npm run validate:technology-security -w @hydroland/api
       - run: npm run validate:facilities-maintenance -w @hydroland/api
       - run: npm run validate:legal-governance -w @hydroland/api
-      - run: npm run validate:executive-governance -w @hydroland/api
+      - name: Executive governance and F06 scoped advisory evaluation
+        env:
+          F06_EVIDENCE_FILE: ${{ github.workspace }}/artifacts/f06-advisory-evaluation.json
+        run: npm run validate:executive-governance -w @hydroland/api
+      - name: Retain F06 synthetic advisory evaluation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f06-advisory-evaluation
+          path: artifacts/f06-advisory-evaluation.json
+          if-no-files-found: warn
       - run: npm run validate:research-market -w @hydroland/api
       - run: npm run validate:document-forms -w @hydroland/api
       - run: npm run validate:document-template-catalog -w @hydroland/api
@@ -246,11 +256,16 @@ jobs:
           psql postgresql://hydroland:hydroland@localhost:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE commerce_test_store_checkout'
           npm --workspace @hydroland/api exec -- prisma db push --skip-generate
           node apps/api/scripts/store-hosted-checkout-http-checks.cjs
-      - name: B08 mixed native order and complete source financial acceptance
+      - name: B08 and B10 original order handoff with Q03 native recovery
         env:
           NODE_ENV: test
+          TZ: UTC
+          PGTZ: UTC
           COMMERCE_DB_TEST_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
           B08_DB_TEST_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+          Q03_DB_TEST_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+          Q03_POSTGRES_CONTAINER: ${{ job.services.postgres18.id }}
+          B10_Q03_EVIDENCE_FILE: artifacts/b10-q03-acceptance.json
           DATABASE_URL: postgresql://hydroland:hydroland@localhost:5433/commerce_test_b08_acceptance
         run: |
           psql postgresql://hydroland:hydroland@localhost:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE commerce_test_b08_acceptance'
@@ -261,7 +276,14 @@ jobs:
           node apps/api/scripts/b08-migrations-db-checks.mjs
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261126100000_unified_store_orders/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261126103000_commerce_source_finance/migration.sql
-          node apps/api/scripts/mixed-commerce-http-checks.cjs
+          node apps/api/scripts/b10-q03-acceptance.cjs
+      - name: Retain B10 and Q03 same-source acceptance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b10-q03-same-source-acceptance
+          path: artifacts/b10-q03-acceptance.json
+          if-no-files-found: warn
       - name: F08 scoped procurement, financial reversal and independent acceptance
         env:
           NODE_ENV: test

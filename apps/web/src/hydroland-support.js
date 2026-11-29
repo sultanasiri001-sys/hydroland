@@ -10,6 +10,18 @@
   "الإجراء": "Action",
   "يتطلب تسجيل الدخول": "Sign-in required",
   "تحديث الحالة": "Refresh status",
+  "وقت قراءة المصدر:": "Source read time:",
+  "آخر تغيير في الحالة:": "Last case change:",
+  "راجع البيانات:": "Data reviewed by:",
+  "البيانات حديثة ويمكن متابعة الإجراء.": "The data is current. You can continue with the action.",
+  "توقفت الإجراءات في هذه الشاشة. حدّث الحالة وراجعها للاستئناف.": "Actions on this screen are paused. Refresh and review the case to resume.",
+  "انقطع الاتصال. توقفت الإجراءات حتى تحديث الحالة بعد عودته.": "Connection lost. Actions are paused until the case is refreshed after reconnection.",
+  "عادت الشبكة. حدّث الحالة وراجعها قبل استئناف الإجراءات.": "The network is back. Refresh and review the case before resuming actions.",
+  "تقادم عرض الحالة. حدّث بيانات المصدر قبل أي إجراء.": "This case view has expired. Refresh the source data before taking action.",
+  "تعذر تأكيد الحالة. توقفت الإجراءات؛ حدّث المصدر وتحقق من السجل.": "The case state could not be confirmed. Actions are paused; refresh the source and check its history.",
+  "إيقاف الإجراءات في هذه الشاشة": "Pause actions on this screen",
+  "تحديث الحالة واستئناف الإجراءات": "Refresh case and resume actions",
+  "متابعة الدعم لا تمنح تصريح رحلة أو اعتماد ملاحة؛ يبقى قرار السلامة في مساره المعتمد.": "Support follow-up does not grant trip or navigation clearance. Safety decisions remain in their approved workflow.",
   "نوع الطلب": "Request type",
   "استفسار": "Question",
   "دعم": "Support",
@@ -138,9 +150,20 @@
   const adminEligible=()=>Boolean(Auth?.isAuthenticated?.()&&window.HydrolandPortalAccess?.roleAllowed?.('admin')&&window.HydrolandPortalAccess?.getCurrentRole?.()==='admin');
   const sessionCurrent=version=>Auth?.isAuthenticated?.()&&Auth.getSessionVersion()===version;
   let loadVersion=0,view='mine',adminVersion=0,detailVersion=0,adminPage=1,adminTotal=0,assignees=[],selected=null,adminBusy=false;
-  const request=async(path,options)=>{const response=await Auth.authorizedFetch(path,options),body=await response.json().catch(()=>null);if(!response.ok)throw Object.assign(new Error('REQUEST_FAILED'),{status:response.status});return body;};
+  let reviewDeadline=0,reviewTimer=null,reviewHeld=true,reviewMessage='';
+  const reviewUsable=()=>Boolean(selected?.review?.token&&!reviewHeld&&navigator.onLine!==false&&performance.now()<reviewDeadline);
+  function resetReview(){clearTimeout(reviewTimer);reviewTimer=null;reviewDeadline=0;reviewHeld=true;reviewMessage='';}
+  function reviewState(){const node=adminDetail.querySelector('[data-support-review-state]');if(node)uiLocale.setMessage(node,uiLocale.message(reviewUsable()?'البيانات حديثة ويمكن متابعة الإجراء.':reviewMessage||'تقادم عرض الحالة. حدّث بيانات المصدر قبل أي إجراء.'));}
+  function pauseReview(reason){clearTimeout(reviewTimer);reviewTimer=null;reviewHeld=true;reviewDeadline=0;reviewMessage=reason;reviewState();lockAdmin();}
+  function acceptReview(item,startedAt){
+    resetReview();const review=item.review,lifetime=Date.parse(review?.expiresAt)-Date.parse(review?.observedAt);
+    if(!review||typeof review.token!=='string'||!review.token||review.actorAccountId!==window.HydrolandProfileData?.profile?.id||!Number.isFinite(lifetime)||lifetime<=0||lifetime>120000||navigator.onLine===false)return;
+    reviewDeadline=startedAt+lifetime;reviewHeld=performance.now()>=reviewDeadline;
+    const token=review.token;reviewTimer=setTimeout(()=>{if(selected?.review?.token===token)pauseReview('تقادم عرض الحالة. حدّث بيانات المصدر قبل أي إجراء.');},Math.max(0,reviewDeadline-performance.now()));
+  }
+  const request=async(path,options)=>{const response=await Auth.authorizedFetch(path,{cache:'no-store',...options}),body=await response.json().catch(()=>null);if(!response.ok)throw Object.assign(new Error('REQUEST_FAILED'),{status:response.status});return body;};
   function setView(next){view=next;customerPanel.hidden=next!=='mine';adminPanel.hidden=next!=='admin';}
-  function clearAdmin(){adminVersion++;detailVersion++;assignees=[];selected=null;adminBusy=false;adminPage=1;adminTotal=0;adminList.replaceChildren();adminDetail.replaceChildren();adminFeedback.textContent='';setView('mine');}
+  function clearAdmin(){adminVersion++;detailVersion++;resetReview();assignees=[];selected=null;adminBusy=false;adminPage=1;adminTotal=0;adminList.replaceChildren();adminDetail.replaceChildren();adminFeedback.textContent='';setView('mine');}
   const syncAccess=()=>{const allowed=Boolean(Auth?.isAuthenticated?.());form.hidden=!allowed;guestGate.hidden=allowed;inboxButton.hidden=!adminEligible();if(!allowed)uiLocale.setMessage(state, uiLocale.message('يتطلب تسجيل الدخول'));};
   const guestList=()=>{uiLocale.setMessage(state, uiLocale.message('يتطلب تسجيل الدخول'));count.textContent='—';uiLocale.setHTML(list, uiLocale.html`<div class="hl-ticket"><span><strong>سجّل الدخول لعرض التذاكر</strong></span><b class="hl-status closed">—</b></div>`);};
   function clearPrivate(){loadVersion++;form.reset();form.querySelector('button').disabled=false;uiLocale.setMessage(message, uiLocale.message('تُحفظ التذاكر في حسابك ويمكن متابعتها من هذه الصفحة.'));wrap.querySelector('[data-support-link]').textContent='—';guestList();clearAdmin();syncAccess();}
@@ -187,21 +210,35 @@
   });
   const adminCurrent=(version,session)=>version===adminVersion&&sessionCurrent(session)&&adminEligible()&&view==='admin';
   async function authorize(version,session){const allowed=await window.HydrolandPortalAccess?.authorizeRole?.('admin',{sessionVersion:session,isCurrent:()=>version===adminVersion&&view==='admin'});if(!allowed||!adminCurrent(version,session)){if(version===adminVersion){clearAdmin();syncAccess();}return false;}return true;}
-  function lockAdmin(){adminPanel.querySelectorAll('button,input,select,textarea').forEach(node=>node.disabled=adminBusy);adminPanel.querySelector('[data-support-previous]').disabled=adminBusy||adminPage===1;adminPanel.querySelector('[data-support-next]').disabled=adminBusy||adminPage*20>=adminTotal;}
+  function lockAdmin(){
+    adminPanel.querySelectorAll('button,input,select,textarea').forEach(node=>node.disabled=adminBusy);
+    adminPanel.querySelector('[data-support-previous]').disabled=adminBusy||adminPage===1;adminPanel.querySelector('[data-support-next]').disabled=adminBusy||adminPage*20>=adminTotal;
+    const entryForm=adminDetail.querySelector('[data-support-action]');if(entryForm){syncActionFields(entryForm);if(adminBusy||!reviewUsable())entryForm.querySelectorAll('button,input,select,textarea').forEach(node=>node.disabled=true);}
+    const pause=adminDetail.querySelector('[data-support-pause]'),resume=adminDetail.querySelector('[data-support-resume]');
+    if(pause)pause.disabled=adminBusy||!reviewUsable();if(resume)resume.disabled=adminBusy||navigator.onLine===false;
+    adminDetail.querySelectorAll('[data-support-sensitive-action]').forEach(node=>node.disabled=adminBusy||!reviewUsable());
+  }
   async function loadAdmin(){
     if(!adminEligible()){clearAdmin();syncAccess();return;}
-    setView('admin');const version=++adminVersion,session=Auth.getSessionVersion();detailVersion++;selected=null;adminList.replaceChildren();uiLocale.setMessage(adminDetail, uiLocale.message('اختر تذكرة لعرض سجلها وإجراءاتها.'));uiLocale.setMessage(adminFeedback, uiLocale.message('جارٍ تحميل صندوق خدمة العملاء…'));adminBusy=true;lockAdmin();
+    setView('admin');const version=++adminVersion,session=Auth.getSessionVersion();detailVersion++;resetReview();selected=null;adminList.replaceChildren();uiLocale.setMessage(adminDetail, uiLocale.message('اختر تذكرة لعرض سجلها وإجراءاتها.'));uiLocale.setMessage(adminFeedback, uiLocale.message('جارٍ تحميل صندوق خدمة العملاء…'));adminBusy=true;lockAdmin();
     try{if(!await authorize(version,session))return;const [data,owners]=await Promise.all([request('/customer-service/admin/cases?page='+adminPage+'&pageSize=20'),request('/customer-service/admin/cases/assignees')]);if(!adminCurrent(version,session))return;if(!Array.isArray(data?.items)||!Array.isArray(owners))throw new Error('INVALID_INBOX');assignees=owners;adminTotal=data.total;uiLocale.setHTML(adminList, data.items.length?data.items.map(item=>uiLocale.html`<article class="hl-support-case"><button type="button" data-support-select="${esc(item.id)}">${esc(item.subject)}</button><p>${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(labels[item.status]) || uiLocale.message('قيد المراجعة')))} · ${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(types[item.type]) || uiLocale.message('طلب خدمة')))}</p>${deadline(item)}</article>`).join(''):uiLocale.html`<p>لا توجد تذاكر في صندوق خدمة العملاء.</p>`);uiLocale.setText(adminFeedback, "الصفحة {0} · {1} تذكرة", [adminPage, adminTotal]);}
     catch(error){if(adminCurrent(version,session)){adminList.replaceChildren();adminDetail.replaceChildren();if(error.status===403){clearAdmin();uiLocale.setMessage(message, uiLocale.message('تغيرت صلاحية إدارة خدمة العملاء. أعد فتح الواجهة بعد التحقق.'));}else uiLocale.setMessage(adminFeedback, uiLocale.message('تعذر تحميل الصندوق. أعد المحاولة.'));}}
     finally{if(adminCurrent(version,session)){adminBusy=false;lockAdmin();}}
   }
   function localDate(value){if(!value)return '';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
   function syncActionFields(entryForm){const action=entryForm.elements.action.value,assignment=['ASSIGN','ESCALATE'].includes(action);entryForm.querySelector('[data-case-owner-fields]').hidden=!assignment;entryForm.elements.assignedAccountId.disabled=!assignment;entryForm.elements.dueAt.disabled=!assignment;entryForm.elements.dueAt.required=assignment&&!selected?.dueAt;entryForm.querySelector('[data-case-message-field]').hidden=action==='ASSIGN';entryForm.elements.message.disabled=action==='ASSIGN';entryForm.elements.message.required=action!=='ASSIGN';}
-  function renderDetail(item){
+  function renderDetail(item,startedAt){
     selected=item;const actorId=window.HydrolandProfileData?.profile?.id,options=[];
+    acceptReview(item,startedAt);
     if(['OPEN','ASSIGNED','WAITING_CUSTOMER'].includes(item.status)){options.push('ASSIGN','ESCALATE');if(item.status==='ASSIGNED')options.push('WAIT');if(['ASSIGNED','WAITING_CUSTOMER'].includes(item.status)&&item.assignedAccountId===actorId)options.push('RESOLVE');}
     const owner=assignees.find(row=>row.id===item.assignedAccountId);
     uiLocale.setHTML(adminDetail, uiLocale.html`<h4>${esc(item.subject)}</h4><p>${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(labels[item.status]) || uiLocale.message('قيد المراجعة')))}</p><p>المسؤول: ${(value=>value?esc(value):uiLocale.messageHTML((item.assignedAccountId?uiLocale.message('يلزم مراجعة تكليف المسؤول'):uiLocale.message('لم يُكلّف مسؤول بعد'))))(owner?.displayName||owner?.email)}</p>${item.referenceType==='STORE_ORDER'?'<p>'+esc(uiLocale.t('طلب المتجر المرتبط'))+' · '+esc(item.referenceId)+'</p>':''}${deadline(item)}<p>${esc(item.description)}</p>${thread(item)}${(options.length?uiLocale.html`<form data-support-action><label>الإجراء<select name="action">${options.map(value=>uiLocale.html`<option value="${value}">${uiLocale.messageHTML((value=>value?uiLocale.message(value):value)(actions[value]))}</option>`).join('')}</select></label><div data-case-owner-fields><label>المسؤول<select name="assignedAccountId" required><option value="">اختر المسؤول</option>${assignees.map(row=>uiLocale.html`<option value="${esc(row.id)}" ${row.id===item.assignedAccountId?'selected':''}>${esc(row.displayName)} · ${esc(row.email)}</option>`).join('')}</select></label><label>مهلة هذه الحالة<input type="datetime-local" name="dueAt" value="${esc(localDate(item.dueAt))}"></label><small>تُعرض المهلة بتوقيت جهازك. أدخل موعدًا صريحًا عند التكليف الأول.</small></div><label data-case-message-field>الرسالة أو سبب الإجراء<textarea name="message" maxlength="10000" rows="3"></textarea></label><button type="submit">حفظ الإجراء</button></form>`:(item.status==='RESOLVED'?uiLocale.html`<p>يبقى الحل بانتظار قبول العميل أو اعتراضه. يُقفل الطلب عند قبوله.</p>`:uiLocale.html`<p>هذه الحالة مغلقة.</p>`))}<p data-support-action-feedback role="status"></p><details><summary>تاريخ الحالة</summary>${(item.history||[]).map(row=>uiLocale.html`<p>${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(historyLabels[row.action]) || uiLocale.message('تحديث الحالة')))} · ${esc(date(row.occurredAt))}</p>`).join('')}</details>`);
+    const reviewPanel=document.createElement('section');reviewPanel.className='hl-support-review';
+    const reviewer=assignees.find(row=>row.id===item.review?.actorAccountId);
+    uiLocale.setHTML(reviewPanel,uiLocale.html`<p>وقت قراءة المصدر: ${esc(date(item.review?.observedAt))}</p><p>آخر تغيير في الحالة: ${esc(date(item.review?.sourceUpdatedAt||item.updatedAt))}</p><p>راجع البيانات: ${esc(reviewer?.displayName||item.review?.actorAccountId||'—')}</p><p data-support-review-state role="status"></p><div class="hl-support-actions"><button type="button" data-support-pause>إيقاف الإجراءات في هذه الشاشة</button><button type="button" data-support-resume>تحديث الحالة واستئناف الإجراءات</button></div>`);
+    adminDetail.prepend(reviewPanel);
+    if(item.type==='SAFETY_CONCERN'){const boundary=document.createElement('p');uiLocale.setMessage(boundary,uiLocale.message('متابعة الدعم لا تمنح تصريح رحلة أو اعتماد ملاحة؛ يبقى قرار السلامة في مساره المعتمد.'));reviewPanel.appendChild(boundary);}
+    reviewState();
     if(item.referenceType==='PRIVATE_MESSAGE_ABUSE'){
       const panel=document.createElement('div'),result=document.createElement('p');
       const detail=detailVersion,session=Auth.getSessionVersion();
@@ -210,39 +247,48 @@
         const release=action==='release-message-hold';
         if(release&&item.status!=='CLOSED')continue;
         const button=document.createElement('button');button.type='button';
+        if(release)button.dataset.supportSensitiveAction='';
         uiLocale.setMessage(button,uiLocale.message(release?'رفع تجميد دليل البلاغ':'مراجعة الرسالة المبلّغ عنها'));
         button.addEventListener('click',async()=>{
           const reason=release?window.prompt(uiLocale.message('سبب زوال الحاجة لحفظ الدليل')):null;
-          if(!current()||(release&&!reason))return;
+          if(!current()||(release&&(!reason||!reviewUsable())))return;
           button.disabled=true;
           try{
             const data=await request('/customer-service/admin/cases/'+encodeURIComponent(item.id)+'/'+action,release?{method:'POST',body:JSON.stringify({reason})}:undefined);
             if(current())result.textContent=release?uiLocale.message(data.released?'رُفع التجميد.':'سُجّل الطلب بانتظار تأكيد مفوّض ثانٍ.'):data.body||data.mediaUrl||'';
           }catch{if(current())uiLocale.setMessage(result,uiLocale.message('تعذرت مراجعة الدليل أو تغيّرت الصلاحية.'))}
-          finally{button.disabled=false}
+          finally{if(current())lockAdmin()}
         });
         panel.appendChild(button);
       }
       panel.appendChild(result);adminDetail.appendChild(panel);
     }
-      const entryForm=adminDetail.querySelector('[data-support-action]');if(entryForm)syncActionFields(entryForm);
+      lockAdmin();
   }
-  async function openDetail(id){
-    const version=adminVersion,detail=++detailVersion,session=Auth.getSessionVersion(),current=()=>adminCurrent(version,session)&&detail===detailVersion;selected=null;uiLocale.setMessage(adminDetail, uiLocale.message('جارٍ تحميل التذكرة…'));
-    try{if(!await authorize(version,session))return;const item=await request('/customer-service/admin/cases/'+encodeURIComponent(id));if(current())renderDetail(item);}
-    catch(error){if(current()){adminDetail.replaceChildren();if(error.status===403){clearAdmin();syncAccess();}else uiLocale.setMessage(adminDetail, uiLocale.message('تعذر عرض التذكرة. حدّث الصندوق ثم حاول مجددًا.'));}}
+  async function openDetail(id,preserveDraft=false){
+    if(navigator.onLine===false){pauseReview('انقطع الاتصال. توقفت الإجراءات حتى تحديث الحالة بعد عودته.');return;}
+    const existing=preserveDraft?adminDetail.querySelector('[data-support-action]'):null;
+    const draft=existing?Object.fromEntries(['action','assignedAccountId','dueAt','message'].map(name=>[name,existing.elements[name].value])):null;
+    const version=adminVersion,detail=++detailVersion,session=Auth.getSessionVersion(),startedAt=performance.now(),current=()=>adminCurrent(version,session)&&detail===detailVersion;
+    resetReview();if(preserveDraft){reviewMessage='توقفت الإجراءات في هذه الشاشة. حدّث الحالة وراجعها للاستئناف.';reviewState();lockAdmin();}else{selected=null;uiLocale.setMessage(adminDetail, uiLocale.message('جارٍ تحميل التذكرة…'));}
+    try{if(!await authorize(version,session))return;const item=await request('/customer-service/admin/cases/'+encodeURIComponent(id));if(current()){
+      renderDetail(item,startedAt);const entryForm=adminDetail.querySelector('[data-support-action]');
+      if(draft&&entryForm){for(const [name,value] of Object.entries(draft)){const field=entryForm.elements[name];if(field.tagName!=='SELECT'||Array.from(field.options).some(option=>option.value===value))field.value=value;}lockAdmin();}
+    }}
+    catch(error){if(current()){if(error.status===403){clearAdmin();syncAccess();}else if(preserveDraft)pauseReview('تعذر تأكيد الحالة. توقفت الإجراءات؛ حدّث المصدر وتحقق من السجل.');else{adminDetail.replaceChildren();uiLocale.setMessage(adminDetail, uiLocale.message('تعذر عرض التذكرة. حدّث الصندوق ثم حاول مجددًا.'));}}}
   }
   adminList.addEventListener('click',event=>{const button=event.target.closest('[data-support-select]');if(button&&!adminBusy)void openDetail(button.dataset.supportSelect);});
-  adminDetail.addEventListener('change',event=>{const entryForm=event.target.closest('[data-support-action]');if(entryForm&&event.target.name==='action')syncActionFields(entryForm);});
+  adminDetail.addEventListener('change',event=>{const entryForm=event.target.closest('[data-support-action]');if(entryForm&&event.target.name==='action')lockAdmin();});
+  adminDetail.addEventListener('click',event=>{if(event.target.closest('[data-support-pause]'))pauseReview('توقفت الإجراءات في هذه الشاشة. حدّث الحالة وراجعها للاستئناف.');if(event.target.closest('[data-support-resume]')&&selected&&!adminBusy)void openDetail(selected.id,true);});
   adminDetail.addEventListener('submit',async event=>{
-    const entryForm=event.target.closest('[data-support-action]');if(!entryForm)return;event.preventDefault();if(!selected||adminBusy)return;
+    const entryForm=event.target.closest('[data-support-action]');if(!entryForm)return;event.preventDefault();if(!selected||adminBusy)return;if(!reviewUsable()){pauseReview('تقادم عرض الحالة. حدّث بيانات المصدر قبل أي إجراء.');return;}
     const item=selected,version=adminVersion,detail=detailVersion,session=Auth.getSessionVersion(),current=()=>adminCurrent(version,session)&&detail===detailVersion&&entryForm.isConnected;
-    const action=entryForm.elements.action.value,body={};if(['ASSIGN','ESCALATE'].includes(action)){body.assignedAccountId=entryForm.elements.assignedAccountId.value;const value=entryForm.elements.dueAt.value;if(value&&value!==localDate(item.dueAt))body.dueAt=new Date(value).toISOString();}
+    const action=entryForm.elements.action.value,body={reviewToken:item.review.token};if(['ASSIGN','ESCALATE'].includes(action)){body.assignedAccountId=entryForm.elements.assignedAccountId.value;const value=entryForm.elements.dueAt.value;if(value&&value!==localDate(item.dueAt))body.dueAt=new Date(value).toISOString();}
     if(action!=='ASSIGN')body.message=entryForm.elements.message.value.trim();
     const feedback=adminDetail.querySelector('[data-support-action-feedback]');adminBusy=true;lockAdmin();uiLocale.setMessage(feedback, uiLocale.message('جارٍ حفظ الإجراء…'));
-    try{if(!await authorize(version,session)||!current())return;await request('/customer-service/admin/cases/'+encodeURIComponent(item.id)+'/'+action.toLowerCase(),{method:'POST',body:JSON.stringify(body)});if(!current())return;await loadAdmin();if(adminEligible()&&view==='admin')await openDetail(item.id);}
-    catch(error){if(current()){if(error.status===403){clearAdmin();syncAccess();uiLocale.setMessage(message, uiLocale.message('تغيرت صلاحية إدارة خدمة العملاء. أعد التحقق من المسؤول والتكليف.'));}else uiLocale.setMessage(feedback, ([400,409].includes(error.status)?uiLocale.message('تعذر تطبيق الإجراء. حدّث الحالة وتحقق من المسؤول والمهلة.'):uiLocale.message('تعذر تأكيد الحفظ. حدّث الحالة للتحقق قبل المحاولة مجددًا.')));}}
-    finally{if(adminCurrent(version,session)){adminBusy=false;lockAdmin();const activeForm=adminDetail.querySelector('[data-support-action]');if(activeForm)syncActionFields(activeForm);}}
+    try{if(!await authorize(version,session)||!current())return;if(!reviewUsable()){pauseReview('تقادم عرض الحالة. حدّث بيانات المصدر قبل أي إجراء.');return;}await request('/customer-service/admin/cases/'+encodeURIComponent(item.id)+'/'+action.toLowerCase(),{method:'POST',body:JSON.stringify(body)});if(!current())return;await loadAdmin();if(adminEligible()&&view==='admin')await openDetail(item.id);}
+    catch(error){if(current()){if(error.status===403){clearAdmin();syncAccess();uiLocale.setMessage(message, uiLocale.message('تغيرت صلاحية إدارة خدمة العملاء. أعد التحقق من المسؤول والتكليف.'));}else{pauseReview('تعذر تأكيد الحالة. توقفت الإجراءات؛ حدّث المصدر وتحقق من السجل.');uiLocale.setMessage(feedback, ([400,409].includes(error.status)?uiLocale.message('تعذر تطبيق الإجراء. حدّث الحالة وتحقق من المسؤول والمهلة.'):uiLocale.message('تعذر تأكيد الحفظ. حدّث الحالة للتحقق قبل المحاولة مجددًا.')));}}}
+    finally{if(adminCurrent(version,session)){adminBusy=false;lockAdmin();}}
   });
   async function openAdmin(){syncAccess();if(!adminEligible())return;adminPage=1;await loadAdmin();}
   inboxButton.addEventListener('click',()=>void openAdmin());
@@ -256,5 +302,7 @@
   document.addEventListener('hydroland:auth-changed',()=>{clearPrivate();void load();});
   for(const name of ['hydroland:role-changed','hydroland:portal-cleared'])document.addEventListener(name,()=>{clearAdmin();syncAccess();});
   document.addEventListener('hydroland:profile-data-ready',syncAccess);
+  window.addEventListener('offline',()=>{if(view==='admin'){detailVersion++;pauseReview('انقطع الاتصال. توقفت الإجراءات حتى تحديث الحالة بعد عودته.');}});
+  window.addEventListener('online',()=>{if(view==='admin'&&selected)pauseReview('عادت الشبكة. حدّث الحالة وراجعها قبل استئناف الإجراءات.');});
   window.HydrolandSupport=Object.freeze({openAdmin,orderHelp});syncAccess();guestList();void load();
 })();

@@ -12,7 +12,7 @@ const {PLATFORM_STAFFING_KEY}=require('../dist/hr/staffing-catalog');
 const {GOVERNANCE_REVIEW_ORDER}=require('../dist/agents/governance-review.domain');
 
 function fixture(){
- const owner=randomUUID(),other=randomUUID(),tasks=new Map(),settings=new Map(),notifications=new Map(),events=[],controls=new Map();let active=true,calls=0,failEmail=null;
+ const owner=randomUUID(),other=randomUUID(),tasks=new Map(),settings=new Map(),notifications=new Map(),events=[],controls=new Map(),emailInputs=[];let active=true,calls=0,failEmail=null;
  const audit={record:async e=>{const row={...e,id:randomUUID()};events.push(row);return row;}};
  const agents=new AgentService(audit);for(const a of agents.list())controls.set(a.key,{key:a.key,state:'PAUSED'});
  settings.set(PLATFORM_STAFFING_KEY,{key:PLATFORM_STAFFING_KEY,value:{organizationId:'platform'}});
@@ -39,12 +39,12 @@ function fixture(){
  // Stable task identities model an immutable stored review chain.
  for(const key of GOVERNANCE_REVIEW_ORDER){const id=domain.reportId(key);inbox[key]=id;}
  inbox.reportFile=async(_tx,_actor,id)=>({status:officeStatuses.get(id)||'READY_FOR_OWNER',source:{result:tasks.get(id).result},reviews:GOVERNANCE_REVIEW_ORDER.map(agentKey=>({agentKey,state:'COMPLETED',taskId:inbox[agentKey],revision:'review-v1',review:{decision:'PASS',riskLevel:'LOW',findings:[],evidenceGaps:[],ownerEscalationRequired:false}}))});
- const reporting=new DepartmentReportingService(db,audit,inbox),email={sendExecutiveReport:async input=>{calls++;assert.equal(input.to,'owner@example.invalid');if(failEmail)throw failEmail;return{provider:'RESEND',messageId:'fixture-provider-message'};}};
+ const reporting=new DepartmentReportingService(db,audit,inbox),email={sendExecutiveReport:async input=>{calls++;emailInputs.push(structuredClone(input));assert.equal(input.to,'owner@example.invalid');if(failEmail)throw failEmail;return{provider:'RESEND',messageId:'fixture-provider-message'};}};
  const worker=new DepartmentReportingWorker(db,audit,reporting,inbox,email);
  const request={requestId:randomUUID(),brief:'تقرير أعمال الإدارات',sendEmail:true,reviewed:true,reason:'طلب المالك لدورة التقارير'};
  const completeDirectors=()=>{for(const task of tasks.values()){task.state='COMPLETED';task.result='تقرير المدير بالأدلة المتاحة';}};
  const state=()=>settings.get(domain.REPORT_PREFIX+request.requestId).value;
- return{owner,other,tasks,settings,notifications,events,tx,db,audit,agents,inbox,reporting,worker,request,completeDirectors,state,officeStatuses,calls:()=>calls,revoke:()=>{active=false;},failEmail:e=>{failEmail=e;}};
+ return{owner,other,tasks,settings,notifications,events,emailInputs,tx,db,audit,agents,inbox,reporting,worker,request,completeDirectors,state,officeStatuses,calls:()=>calls,revoke:()=>{active=false;},failEmail:e=>{failEmail=e;}};
 }
 
 test('fourteen distinct directors preserve existing identities and separate Abdullah and office',()=>{
@@ -170,4 +170,19 @@ test('historical report detail derives exact counts without rewriting the origin
  assert.equal(task.result,original);assert.equal(task.revision,revision);assert.equal(f.notifications.size,0);
  const source=f.tasks.get(f.state().sources[0].taskId);source.revision=randomUUID();
  await assert.rejects(()=>f.reporting.detail(f.owner,f.state().id),e=>e.getStatus()===409);
+});
+
+test('historical pending email derives its complete body from reviewed facts without rewriting the original draft',async()=>{
+ const f=fixture();await f.reporting.start(f.owner,f.request);f.completeDirectors();
+ for(const source of f.state().sources.slice(9))f.officeStatuses.set(source.taskId,'CORRECTION_REQUIRED');
+ await f.reporting.advance();const task=f.tasks.get(f.state().executiveTaskId);
+ Object.assign(task,{state:'COMPLETED',result:'ملخص مولد خاطئ: ست إدارات جاهزة وست تحتاج تصحيحاً'});
+ await f.reporting.advance();const original=task.result,revision=task.revision;
+ await f.worker.deliverNext();
+ assert.equal(f.emailInputs.length,1);const text=f.emailInputs[0].text;
+ assert.match(text,/READY_FOR_OWNER: 9/);assert.match(text,/CORRECTION_REQUIRED: 5/);
+ assert.match(text,/إجمالي الإدارات: 14/);assert(!text.includes(original));
+ for(const source of f.state().sources){const name=domain.REPORT_OFFICE_LABELS[f.officeStatuses.get(source.taskId)||'READY_FOR_OWNER'];assert(text.includes(name));}
+ assert.equal(task.result,original);assert.equal(task.revision,revision);
+ assert.equal(f.state().state,'COMPLETE');assert.equal([...f.notifications.values()][0].payload.deliveryState,'PROVIDER_ACCEPTED');
 });

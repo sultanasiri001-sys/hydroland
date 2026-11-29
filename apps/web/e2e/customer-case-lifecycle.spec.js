@@ -6,6 +6,7 @@ test.use({ timezoneId: 'Asia/Riyadh' });
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 async function install(page, role = 'DIVER', language = 'ar') {
   const state = { writes: [], role, denyInbox: false, pendingList: null, listRequested: false, pendingResponse: null,
+    detailReads: 0, failDetail: false, loseWriteResponse: false, reviewToken: null,
     record: { id: 'case-1', type: 'PAYMENT_ISSUE', status: 'OPEN', subject: 'PRIVATE-CASE-LIFECYCLE', description: 'تفاصيل حالة الدعم',
       assignedAccountId: null, dueAt: null, createdAt: '2026-11-19T06:00:00Z', updatedAt: '2026-11-19T06:00:00Z',
       interactions: [{ id: 'initial', actorType: 'CUSTOMER', message: 'الطلب الأصلي', createdAt: '2026-11-19T06:00:00Z' }], history: [] } };
@@ -24,13 +25,21 @@ async function install(page, role = 'DIVER', language = 'ar') {
     { id: 'admin-1', displayName: 'مسؤول الدعم', email: 'admin@example.invalid' },
     { id: 'admin-2', displayName: 'المراجع الثاني', email: 'peer@example.invalid' },
   ]));
-  await page.route(/\/api\/v1\/customer-service\/admin\/cases\/case-1$/, route => json(route, state.record));
+  await page.route(/\/api\/v1\/customer-service\/admin\/cases\/case-1$/, route => {
+    state.detailReads++;if(state.failDetail)return route.abort('connectionfailed');
+    const now=Date.now();state.reviewToken='synthetic-case-review-'+state.detailReads;
+    return json(route, { ...state.record, review: { token: state.reviewToken, observedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now+120000).toISOString(), actorAccountId: 'admin-1', sourceUpdatedAt: state.record.updatedAt } });
+  });
   await page.route(/\/api\/v1\/customer-service\/admin\/cases\/case-1\/(assign|wait|escalate|resolve)$/, route => {
-    const action = route.request().url().split('/').pop(), body = route.request().postDataJSON(); state.writes.push({ action, body });
+    const action = route.request().url().split('/').pop(), body = route.request().postDataJSON();
+    if(body.reviewToken!==state.reviewToken)return json(route,{message:'Refresh case'},409);
+    state.writes.push({ action, body });
     if (['assign', 'escalate'].includes(action)) { state.record.status = 'ASSIGNED'; state.record.assignedAccountId = body.assignedAccountId; if (body.dueAt) state.record.dueAt = body.dueAt; }
     if (action === 'wait') state.record.status = 'WAITING_CUSTOMER';
     if (action === 'resolve') state.record.status = 'RESOLVED';
     if (body.message) state.record.interactions.push({ id: 'staff-' + state.writes.length, actorType: 'STAFF', message: body.message, createdAt: new Date().toISOString() });
+    if(state.loseWriteResponse)return route.abort('connectionfailed');
     return json(route, state.record, 201);
   });
   await page.route(/\/api\/v1\/customer-service\/cases\/case-1\/resolution-response$/, async route => {
@@ -136,6 +145,53 @@ test('old resolution response cannot overwrite the next account draft', async ({
   await page.locator('[data-support-form] input').fill('مسودة الحساب الجديد'); release();
   await expect(page.locator('[data-support-form] input')).toHaveValue('مسودة الحساب الجديد');
   await expect(page.locator('[data-support-message]')).not.toContainText('قرار الحساب السابق');
+});
+
+test('fresh source and reviewer are visible; a manual pause needs an explicit refreshed resume and keeps the draft', async ({ page }) => {
+  const state=await install(page,'ADMIN',language);state.record.type='SAFETY_CONCERN';let form=await selectCase(page);
+  await expect(page.locator('[data-support-review-state]')).toContainText(copy('البيانات حديثة','data is current'));
+  await expect(page.locator('[data-support-admin-detail]')).toContainText(copy('وقت قراءة المصدر:','Source read time:'));
+  await expect(page.locator('[data-support-admin-detail]')).toContainText(copy('راجع البيانات: مسؤول الدعم','Data reviewed by: مسؤول الدعم'));
+  await expect(page.locator('[data-support-admin-detail]')).toContainText(copy('لا تمنح تصريح رحلة أو اعتماد ملاحة','does not grant trip or navigation clearance'));
+  await form.locator('[name="assignedAccountId"]').selectOption('admin-1');await form.locator('[name="dueAt"]').fill('2031-03-10T15:30');
+  const reads=state.detailReads;await page.locator('[data-support-pause]').click();await expect(form.locator('[type="submit"]')).toBeDisabled();
+  await form.evaluate(node=>node.dispatchEvent(new SubmitEvent('submit',{bubbles:true,cancelable:true})));expect(state.writes).toEqual([]);
+  await page.locator('[data-support-resume]').click();await expect.poll(()=>state.detailReads).toBe(reads+1);
+  form=page.locator('[data-support-action]');await expect(form.locator('[type="submit"]')).toBeEnabled();
+  await expect(form.locator('[name="assignedAccountId"]')).toHaveValue('admin-1');await expect(form.locator('[name="dueAt"]')).toHaveValue('2031-03-10T15:30');
+  await form.locator('[type="submit"]').click();await expect.poll(()=>state.writes.length).toBe(1);
+  expect(state.writes[0].body.reviewToken).toBe('synthetic-case-review-'+(reads+1));
+});
+
+test('offline then online cannot resume actions until a fresh source read succeeds', async ({ page, context }) => {
+  const state=await install(page,'ADMIN',language);await selectCase(page);const reads=state.detailReads;
+  await context.setOffline(true);await expect(page.locator('[data-support-action] [type="submit"]')).toBeDisabled();
+  await expect(page.locator('[data-support-review-state]')).toContainText(copy('انقطع الاتصال','Connection lost'));
+  await context.setOffline(false);await expect(page.locator('[data-support-review-state]')).toContainText(copy('عادت الشبكة','network is back'));
+  await expect(page.locator('[data-support-action] [type="submit"]')).toBeDisabled();expect(state.detailReads).toBe(reads);expect(state.writes).toEqual([]);
+  state.failDetail=true;await page.locator('[data-support-resume]').click();
+  await expect(page.locator('[data-support-review-state]')).toContainText(copy('تعذر تأكيد الحالة','could not be confirmed'));
+  await expect(page.locator('[data-support-action] [type="submit"]')).toBeDisabled();
+  state.failDetail=false;await page.locator('[data-support-resume]').click();await expect(page.locator('[data-support-action] [type="submit"]')).toBeEnabled();
+  expect(state.writes).toEqual([]);
+});
+
+test('an expired source receipt pauses the screen even while the connection stays online', async ({ page }) => {
+  const state=await install(page,'ADMIN',language);await page.clock.install();await selectCase(page);
+  await page.clock.fastForward(120001);await expect(page.locator('[data-support-review-state]')).toContainText(copy('تقادم عرض الحالة','view has expired'));
+  await expect(page.locator('[data-support-action] [type="submit"]')).toBeDisabled();expect(state.writes).toEqual([]);
+});
+
+test('an ambiguous saved action stays paused and never replays when the network returns', async ({ page }) => {
+  const state=await install(page,'ADMIN',language),form=await selectCase(page);
+  await form.locator('[name="assignedAccountId"]').selectOption('admin-1');await form.locator('[name="dueAt"]').fill('2031-03-10T15:30');
+  state.loseWriteResponse=true;await form.locator('[type="submit"]').click();await expect.poll(()=>state.writes.length).toBe(1);
+  await expect(page.locator('[data-support-review-state]')).toContainText(copy('تعذر تأكيد الحالة','could not be confirmed'));
+  await expect(form.locator('[type="submit"]')).toBeDisabled();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));expect(state.writes.length).toBe(1);
+  state.loseWriteResponse=false;await page.locator('[data-support-resume]').click();
+  await expect(page.locator('[data-support-admin-detail]')).toContainText(copy('مسندة','Assigned'));
+  await expect(page.locator('[data-support-action] [type="submit"]')).toBeEnabled();expect(state.writes.length).toBe(1);
 });
 
 });

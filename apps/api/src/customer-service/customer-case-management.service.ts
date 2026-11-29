@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CustomerCase as StoredCase, Prisma } from '@prisma/client';
 import { platformOrganization } from '../hr/staffing-catalog';
-import { requireVerifiedAdmin } from '../admin/admin-authorization';
+import { lockAccountIdentities, requireVerifiedAdmin } from '../admin/admin-authorization';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database/database.service';
 import { CustomerCase } from './customer-service.domain';
 import { CustomerServiceOperationsService } from './customer-service-operations.service';
 import { CustomerServiceWorkflowService } from './customer-service-workflow.service';
+import { customerCaseDigest, issueCustomerCaseReview, verifyCustomerCaseReview } from './customer-case-review';
 
 export const providerAppealReferenceType = 'PROVIDER_QUALITY_TRIP_REHEARSAL_V1';
 
@@ -15,7 +16,7 @@ export function assertOrdinaryCustomerCase(record: { referenceType: string | nul
 }
 
 type StaffAction = 'ASSIGN' | 'WAIT' | 'ESCALATE' | 'RESOLVE';
-type StaffInput = { assignedAccountId?: string; message?: string; dueAt?: string };
+export type StaffInput = { assignedAccountId?: string; message?: string; dueAt?: string; reviewToken?: string };
 export type ResolutionResponse = { decision?: 'ACCEPT' | 'OBJECT'; message?: string };
 
 const ordinaryCases: Prisma.CustomerCaseWhereInput = {
@@ -56,7 +57,22 @@ export class CustomerCaseManagementService {
     });
   }
 
-  async get(actorId: string, caseId: string) {
+  private async reviewAuthority(tx: Prisma.TransactionClient, actorId: string, sessionId: string) {
+    const [account, session] = await Promise.all([
+      tx.account.findUnique({ where: { id: actorId }, select: { id: true, status: true, emailVerifiedAt: true, updatedAt: true,
+        roleAssignments: { where: { role: 'ADMIN', status: 'ACTIVE' }, select: { id: true, status: true, scope: true, activeAt: true, endedAt: true, updatedAt: true } } } }),
+      tx.session.findFirst({ where: { id: sessionId, accountId: actorId, revokedAt: null, expiresAt: { gt: new Date() }, tokenHash: { not: { startsWith: 'mfa:' } } },
+        select: { id: true, createdAt: true, expiresAt: true } }),
+    ]);
+    if (!account || account.status !== 'ACTIVE' || !account.emailVerifiedAt || account.roleAssignments.length !== 1 || !session) {
+      throw new ForbiddenException('A current verified administrator session is required to review this case.');
+    }
+    // Role/account revisions invalidate a receipt even when a withdrawn role is
+    // subsequently granted again. Session identifiers never enter an audit row.
+    return customerCaseDigest({ account, session });
+  }
+
+  async get(actorId: string, caseId: string, sessionId: string) {
     return this.db.serializable(async tx => {
       await requireVerifiedAdmin(tx, actorId);
       const record = await tx.customerCase.findUnique({ where: { id: caseId }, include: { interactions: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
@@ -64,13 +80,15 @@ export class CustomerCaseManagementService {
       assertOrdinaryCustomerCase(record);
       const history = await tx.auditEvent.findMany({ where: { resource: 'CustomerCase', resourceId: caseId },
         orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }], select: { id: true, action: true, actorId: true, occurredAt: true, metadata: true } });
-      return { ...withDeadline(record), history };
+      const authorityDigest = await this.reviewAuthority(tx, actorId, sessionId);
+      const review = issueCustomerCaseReview({ actorId, sessionId, caseId, authorityDigest, sourceDigest: customerCaseDigest(record) });
+      return { ...withDeadline(record), history, review: { ...review, sourceUpdatedAt: record.updatedAt } };
     });
   }
 
-  async act(actorId: string, caseId: string, action: StaffAction, input: StaffInput) {
+  async act(actorId: string, caseId: string, action: StaffAction, input: StaffInput, sessionId: string) {
     const assignment = action === 'ASSIGN' || action === 'ESCALATE';
-    const keys = assignment ? (action === 'ASSIGN' ? ['assignedAccountId', 'dueAt'] : ['assignedAccountId', 'message', 'dueAt']) : ['message'];
+    const keys = ['reviewToken', ...(assignment ? (action === 'ASSIGN' ? ['assignedAccountId', 'dueAt'] : ['assignedAccountId', 'message', 'dueAt']) : ['message'])];
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !keys.includes(key))) throw new BadRequestException('Invalid action fields.');
     const assigneeId = assignment ? this.text(input.assignedAccountId, 200) : undefined;
     const message = action === 'ASSIGN' ? undefined : this.text(input.message, 10000);
@@ -86,14 +104,17 @@ export class CustomerCaseManagementService {
       if (Number.isNaN(suppliedDueAt.getTime())) throw new BadRequestException('Invalid case deadline.');
     }
     return this.db.serializable(async tx => {
+      await lockAccountIdentities(tx, assignment ? [actorId, assigneeId!] : [actorId]);
       await requireVerifiedAdmin(tx, actorId);
-      const current = await tx.customerCase.findUnique({ where: { id: caseId } });
+      const current = await tx.customerCase.findUnique({ where: { id: caseId }, include: { interactions: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
       if (!current) throw new NotFoundException('Customer case not found.');
       assertOrdinaryCustomerCase(current);
       if (assignment && current.referenceType==='PRIVATE_MESSAGE_ABUSE') {
         const platform = await platformOrganization(tx);
         if (platform?.ownerId !== actorId) throw new ForbiddenException('Only the platform owner may delegate evidence review.');
       }
+      const authorityDigest = await this.reviewAuthority(tx, actorId, sessionId);
+      const review = verifyCustomerCaseReview(input.reviewToken, { actorId, sessionId, caseId, authorityDigest, sourceDigest: customerCaseDigest(current) });
       const record = asWorkflowCase(current);
       const dueAt = suppliedDueAt ?? current.dueAt;
       let next: CustomerCase;
@@ -112,7 +133,8 @@ export class CustomerCaseManagementService {
         metadata: { organizationId: current.organizationId, from: current.status, to: next.status,
           previousAssignedAccountId: current.assignedAccountId, assignedAccountId: next.assignedAccountId ?? null,
           previousDueAt: current.dueAt?.toISOString() ?? null, dueAt: dueAt?.toISOString() ?? null, deadlineBasis: 'EXPLICIT_CASE_DEADLINE',
-          interactionId: interaction?.id ?? null, escalationRoute: route } }, tx);
+          interactionId: interaction?.id ?? null, escalationRoute: route,
+          review: { ...review, actorAccountId: actorId, sourceUpdatedAt: current.updatedAt.toISOString() } } }, tx);
       return { ...withDeadline(updated), interaction, escalationRoute: route };
     });
   }
