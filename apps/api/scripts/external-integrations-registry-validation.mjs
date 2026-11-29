@@ -13,6 +13,7 @@ execFileSync(process.execPath, ['--check', new URL('../../web/src/hydroland-exte
 for (const marker of [
   "@Controller('integrations/external')",
   '@UseGuards(AccessTokenGuard, AdminGuard)',
+  'requireVerifiedAdmin(',
   "const allowed = new Set(['name', 'category', 'baseUrl', 'authMode', 'environment'])",
   "status: 'DRAFT', adapterStatus: 'NOT_IMPLEMENTED'",
   "throw new BadRequestException('Public HTTPS hostname required",
