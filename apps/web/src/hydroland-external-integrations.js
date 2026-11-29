@@ -13,7 +13,7 @@
       <p>سجّل الجهات القادمة كمسودات آمنة. لا يؤدي تسجيل الجهة إلى اتصال فعلي أو تفعيل خدماتها.</p></div>
       <button type="button" class="btn" data-integrations-refresh>تحديث السجل</button>
     </div>
-    <div class="hl-external-warning" role="note">حالة الإطلاق: الربط الفعلي واختبار الاتصال وإدارة مفاتيح API تحتاج محوّلًا مُعتمدًا ومخزن أسرار على الخادم. لا تضع مفاتيح سرية أو رموز دخول في أي حقل هنا.</div>
+    <div class="hl-external-warning" role="note">مفاتيح API وBearer تُرسل إلى الخادم لحفظها مشفّرة فقط عند تهيئة مفتاح التشفير الآمن. لا يُعرض السر لاحقًا. اختبار الاتصال والتفعيل يحتاجان موائمًا واعتمادًا منفصلًا؛ لا تضع الأسرار في خانة الرابط.</div>
     <form data-integrations-form>
       <h3>إضافة جهة جديدة (مسودة غير مفعّلة)</h3>
       <div class="hl-external-fields">
@@ -76,6 +76,36 @@
         const detail = document.createElement('small');
         detail.textContent = [item.category, item.environment, item.status, item.adapterStatus, item.baseUrl].filter(Boolean).join(' · ');
         copy.append(heading, detail);card.appendChild(copy);
+        if (item.status === 'DRAFT' && ['API_KEY','BEARER'].includes(item.authMode) && data.capabilities?.credentialStorage) {
+          const credentialForm = document.createElement('form');
+          credentialForm.autocomplete = 'off';
+          const field = document.createElement('input');
+          field.type = 'password';field.required = true;field.minLength = 8;field.maxLength = 4096;
+          field.autocomplete = 'new-password';field.setAttribute('aria-label','المفتاح السري للجهة');
+          field.placeholder = 'مفتاح API أو Bearer — لا يُعرض بعد الحفظ';
+          const save = control(item.credentialConfigured ? 'تدوير المفتاح المشفّر' : 'حفظ مفتاح مشفّر', () => {});
+          save.type = 'submit';
+          credentialForm.append(field, save);
+          credentialForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!authorized()) return;
+            save.disabled = true;
+            message.textContent = 'جارٍ حفظ المفتاح مشفّرًا على الخادم…';
+            try {
+              await request('/' + encodeURIComponent(item.id) + '/credential', {
+                method: 'POST', body: JSON.stringify({secret: field.value}),
+              });
+              message.textContent = 'تم تدوير أو حفظ المفتاح بشكل مشفّر. الربط ما زال غير مفعّل.';
+              field.value = '';
+              await refresh();
+            } catch (error) {
+              message.textContent = error.message;
+            } finally {
+              field.value = '';save.disabled = false;
+            }
+          });
+          card.appendChild(credentialForm);
+        }
         if (item.status !== 'DISABLED') card.appendChild(control('تعطيل المسودة', async () => {
           if (!authorized()) return;
           message.textContent = 'جارٍ تعطيل المسودة…';
