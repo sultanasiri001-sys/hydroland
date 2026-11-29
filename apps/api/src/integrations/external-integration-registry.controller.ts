@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Get, Header, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { BadRequestException, Body, Controller, Get, Header, Param, Post, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../admin/admin.guard';
 import { DatabaseService } from '../database/database.service';
@@ -12,6 +12,25 @@ type RecordValue = {
   createdBy: string; createdAt: string; updatedAt: string;
 };
 const PREFIX = 'EXTERNAL_INTEGRATION:';
+const SECRET_PREFIX = 'EXTERNAL_INTEGRATION_SECRET:';
+const encryptionKey = (): Buffer => {
+  const encoded = process.env.HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY;
+  if (!encoded || !/^[A-Za-z0-9+/]{43}=$/.test(encoded))
+    throw new ServiceUnavailableException('External credential vault key is not configured.');
+  const key = Buffer.from(encoded, 'base64');
+  if (key.length !== 32 || key.every(byte => byte === 0))
+    throw new ServiceUnavailableException('External credential vault key is invalid.');
+  return key;
+};
+const secretEnvelope = (providerId: string, secret: string) => {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
+  cipher.setAAD(Buffer.from('HYDROLAND_EXTERNAL_INTEGRATION:' + providerId));
+  const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+  return { version: 1, algorithm: 'AES-256-GCM', iv: iv.toString('base64'),
+    ciphertext: ciphertext.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+    updatedAt: new Date().toISOString() };
+};
 const CATEGORIES = new Set(['GOVERNMENT', 'CERTIFICATION', 'MARINE', 'PAYMENTS', 'MESSAGING', 'OTHER']);
 const AUTH = new Set(['NONE', 'API_KEY', 'BEARER', 'OAUTH2', 'MTLS']);
 const own = (v: unknown): v is Record<string, unknown> =>
@@ -45,12 +64,22 @@ export class ExternalIntegrationRegistryController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list() {
-    const rows = await this.db.operationalSetting.findMany({
-      where: { key: { startsWith: PREFIX } }, orderBy: { updatedAt: 'desc' }, take: 250,
-    });
-    return { items: rows.map(row => row.value), capabilities: {
+    const [rows, secured] = await Promise.all([
+      this.db.operationalSetting.findMany({
+        where: { key: { startsWith: PREFIX } }, orderBy: { updatedAt: 'desc' }, take: 250,
+      }),
+      this.db.operationalSetting.findMany({
+        where: { key: { startsWith: SECRET_PREFIX } }, select: { key: true }, take: 250,
+      }),
+    ]);
+    const secretIds = new Set(secured.map(row => row.key.slice(SECRET_PREFIX.length)));
+    return { items: rows.filter(row => own(row.value)).map(row => ({
+      ...row.value as Record<string, unknown>,
+      credentialConfigured: secretIds.has(row.key.slice(PREFIX.length)),
+    })), capabilities: {
       createDraft: true, disable: true, testConnection: false,
-      activateProduction: false, credentialStorage: false, genericAdapter: false,
+      activateProduction: false, credentialStorage: Boolean(process.env.HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY),
+      genericAdapter: false,
     } };
   }
 
@@ -83,6 +112,34 @@ export class ExternalIntegrationRegistryController {
         metadata: { category: entry.category, environment: entry.environment, authMode: entry.authMode } }, tx);
     });
     return entry;
+  }
+
+  @Post(':id/credential')
+  @Header('Cache-Control', 'private, no-store')
+  async saveCredential(@Req() request: {auth: {accountId: string}}, @Param('id') id: string, @Body() body: unknown) {
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)) throw new BadRequestException('Invalid id');
+    if (!own(body) || Object.keys(body).length !== 1 || typeof body.secret !== 'string' ||
+        body.secret.length < 8 || body.secret.length > 4096 || /[\\u0000-\\u001f]/.test(body.secret))
+      throw new BadRequestException('A supported credential value is required.');
+    // Encryption fails closed before writing anything if the deployment has no vault key.
+    const sealed = secretEnvelope(id, body.secret);
+    await this.db.serializable(async tx => {
+      const row = await tx.operationalSetting.findUnique({ where: { key: PREFIX + id } });
+      if (!row || !own(row.value) || row.value.status !== 'DRAFT')
+        throw new BadRequestException('Only active drafts can receive credentials.');
+      if (row.value.authMode !== 'API_KEY' && row.value.authMode !== 'BEARER')
+        throw new BadRequestException('This authorization flow needs its dedicated provider adapter.');
+      await tx.operationalSetting.upsert({
+        where: { key: SECRET_PREFIX + id },
+        create: { key: SECRET_PREFIX + id, value: sealed },
+        update: { value: sealed },
+      });
+      await this.audit.record({ actorId: request.auth.accountId,
+        action: 'EXTERNAL_INTEGRATION_CREDENTIAL_ROTATED', resource: 'ExternalIntegration',
+        resourceId: id, metadata: { encrypted: true, algorithm: 'AES-256-GCM' } }, tx);
+    });
+    // Never expose the submitted value, envelope, ciphertext or key material in responses.
+    return { saved: true, credentialConfigured: true, status: 'DRAFT' };
   }
 
   @Post(':id/disable')
