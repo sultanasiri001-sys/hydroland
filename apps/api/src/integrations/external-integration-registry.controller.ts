@@ -119,7 +119,7 @@ export class ExternalIntegrationRegistryController {
   async saveCredential(@Req() request: {auth: {accountId: string}}, @Param('id') id: string, @Body() body: unknown) {
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)) throw new BadRequestException('Invalid id');
     if (!own(body) || Object.keys(body).length !== 1 || typeof body.secret !== 'string' ||
-        body.secret.length < 8 || body.secret.length > 4096 || /[\\u0000-\\u001f]/.test(body.secret))
+        body.secret.length < 8 || body.secret.length > 4096 || /[\u0000-\u001f]/.test(body.secret))
       throw new BadRequestException('A supported credential value is required.');
     // Encryption fails closed before writing anything if the deployment has no vault key.
     const sealed = secretEnvelope(id, body.secret);
@@ -152,6 +152,7 @@ export class ExternalIntegrationRegistryController {
       const entry = row.value as Record<string, unknown>;
       const next = { ...entry, status: 'DISABLED', updatedAt: new Date().toISOString() };
       await tx.operationalSetting.update({ where: { key: PREFIX + id }, data: { value: next } });
+      await tx.operationalSetting.deleteMany({ where: { key: SECRET_PREFIX + id } });
       await this.audit.record({ actorId: request.auth.accountId,
         action: 'EXTERNAL_INTEGRATION_DISABLED', resource: 'ExternalIntegration', resourceId: id }, tx);
       return next;
