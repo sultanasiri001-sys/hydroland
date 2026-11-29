@@ -1,0 +1,66 @@
+{
+  "base_commit": "e73c7056e540175c6a26fe407d9088b7408cb66b",
+  "node": "v24.22.3",
+  "postgres": "postgres (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)",
+  "timezone": "Asia/Riyadh",
+  "real_provider_calls": false,
+  "browser_rerun": false,
+  "steps": [
+    {
+      "step": "native-pg-init",
+      "exit_code": 0,
+      "seconds": 0.701
+    },
+    {
+      "step": "native-db-create",
+      "exit_code": 0,
+      "seconds": 0.035
+    },
+    {
+      "step": "native-schema-bootstrap",
+      "exit_code": 0,
+      "seconds": 2.326
+    },
+    {
+      "step": "native-purple-bootstrap",
+      "exit_code": 0,
+      "seconds": 0.467
+    },
+    {
+      "step": "native-trip-bootstrap",
+      "exit_code": 0,
+      "seconds": 0.266
+    },
+    {
+      "step": "native-messaging-bootstrap",
+      "exit_code": 0,
+      "seconds": 1.621
+    },
+    {
+      "step": "native-agent-runtime-http",
+      "exit_code": 0,
+      "seconds": 39.809
+    }
+  ],
+  "sha256": {
+    "apps/api/src/agents/department-reporting.worker.ts": "b59a8949c68d83d3ad9fd29c47bdd11924aac3928312d564712663194d5a6c9b",
+    "apps/api/src/agents/executive-report.domain.ts": "72ecde0733e6eb4f3519318b85f339051fe06c16fe90d27ed418f2ee3af62c8a",
+    "apps/api/src/agents/executive-report-renderer.ts": "91feaa29f5a0ffc6f508f739cc21ce339f15794cc2ad239466101ea239019017",
+    "apps/api/scripts/department-reporting.test.cjs": "60c665cdfe8e048fa2e45d097ded1b109a4d90a001ea42deff78ffa7bf4293c4",
+    "apps/api/scripts/department-reporting-acceptance.mjs": "05f013272779a29933feddf0145aa6c2afaad2aec09b1fdd24182958527cfcaa",
+    "apps/api/dist/agents/department-reporting.worker.js": "4ef45e4872d85b7183ca450a7620445be20cb0e03fbd29c7751ecd93f2810dc2"
+  },
+  "status": "LOCAL_SOURCE_VERIFIED_NOT_RELEASED",
+  "unit_tests": {
+    "passed": 16,
+    "failed": 0,
+    "skipped": 0
+  },
+  "regression_before_fix": "FAILED_AS_EXPECTED",
+  "source_baseline": "e73c7056e540175c6a26fe407d9088b7408cb66b plus working-tree delivery correction",
+  "remaining": [
+    "Node22 final combined CI",
+    "merge and deployment verification",
+    "real-source and owner acceptance including Q01"
+  ]
+}

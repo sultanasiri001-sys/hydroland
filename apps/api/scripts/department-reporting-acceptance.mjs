@@ -74,11 +74,18 @@ export async function departmentReportingAcceptance({db,service,runtime,actor,or
   assert.equal((await db.notification.findUniqueOrThrow({where:{id:outbox[0].id}})).status,'PENDING');
   const stale=await db.notification.create({data:{accountId:actor.id,type:'EXECUTIVE_GOVERNANCE_REPORT',createdAt:new Date(0),payload:{deliveryState:'PENDING',executiveTaskId:randomUUID()}}});
   await worker.deliverNext();assert.equal(emailCalls,0);assert.equal((await db.notification.findUniqueOrThrow({where:{id:stale.id}})).status,'FAILED','A stale oldest report is isolated before the valid report can send');
+  // A historical pending task can retain generated text from before the
+  // deterministic renderer. Its original record stays unchanged while the
+  // delivery body must use the currently verified captured review bundle.
+  const legacyDraft='ملخص تاريخي غير مطابق: كل الإدارات معتمدة وجاهزة';
+  const pendingExecutive=await db.aiAgentTask.update({where:{id:executiveTaskId},data:{result:legacyDraft}});
   await Promise.all([worker.deliverNext(),worker.deliverNext()]);assert.equal(emailCalls,1,'Concurrent workers cannot duplicate the report');
   await worker.deliverNext();assert.equal(emailCalls,1);assert(emailText.includes('استكمال دليل'));assert(emailText.includes('الاعتماد النهائي لسلطان'));
+  assert(emailText.includes('READY_FOR_OWNER: 13'));assert(emailText.includes('CORRECTION_REQUIRED: 1'));assert(!emailText.includes(legacyDraft));
+  const retainedExecutive=await db.aiAgentTask.findUniqueOrThrow({where:{id:executiveTaskId}});assert.equal(retainedExecutive.result,legacyDraft);assert.equal(retainedExecutive.revision,pendingExecutive.revision);
   const detail=await call('/admin/agents/reporting/cycles/'+requestId,token);assert.equal(detail.status,200);assert.equal(detail.body.state,'COMPLETE');assert.equal(detail.body.emailStatus,'PROVIDER_ACCEPTED');assert.equal(detail.body.approved,false);assert.equal(detail.cacheControl,'no-store');
   assert.equal((await call('/admin/agents/reporting/cycles/'+requestId,otherToken)).status,403);
-  console.log('Department reporting HTTP/PostgreSQL PASS: 14 directors → linked office reviews including a correction → verified Abdullah context → stale outbox isolated → one concurrent-safe owner-only email; no approval or real provider delivery.');
+  console.log('Department reporting HTTP/PostgreSQL PASS: 14 directors → linked office reviews including a correction → verified Abdullah context → stale outbox isolated → legacy pending draft retained while delivery derives exact 13/1 review counts → one concurrent-safe owner-only email; no approval or real provider delivery.');
   console.log('Department sources HTTP/PostgreSQL PASS: 14 isolated v7 packets, 14 operational count adapters, warehouse-location, campaign-draft, store-goods and marine-only subsets, explicit remaining operational verification gaps, queued and historical v2/v3/v4 compatibility, owner/role/deactivation guards, foreign and inconsistent relation exclusion, scalar-only privacy, read-only preview, immutable historical source across a live change and all 14 director-to-office inputs. All model traffic was loopback.');
  }finally{
   await db.operationalSetting.deleteMany({where:{key:'AI_SECTION_HEAD_APPOINTMENTS:v1'}});

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 
 const base = process.env.CUSTOMER_CASE_E2E_BASE_URL || 'http://127.0.0.1:3101/api/v1';
@@ -13,12 +13,18 @@ const accounts = [], organizations = [], cases = [];
 const triggerName = 'case_failure_' + suffix;
 let triggerInstalled = false;
 
-async function request(actor, path, body, expected = body === undefined ? 200 : 201) {
+async function request(actor, path, body, expected = body === undefined ? 200 : 201, acquireReview = true) {
+  if (acquireReview && body && actor?.token && /\/customer-service\/admin\/cases\/[^/]+\/(assign|wait|escalate|resolve)$/.test(path)) {
+    const read = await fetch(base + path.replace(/\/[^/]+$/, ''), { headers: { authorization: 'Bearer ' + actor.token } });
+    const detail = await read.json();
+    if (read.ok) body = { ...body, reviewToken: detail.review.token };
+  }
   const response = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST',
     headers: { 'content-type': 'application/json', ...(actor?.token ? { authorization: 'Bearer ' + actor.token } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) });
   const data = await response.json().catch(() => null);
   assert.equal(response.status, expected, path + ': ' + JSON.stringify(data));
+  if (response.ok && body === undefined && path.startsWith('/customer-service/admin/cases')) assert.equal(response.headers.get('cache-control'), 'private, no-store');
   return data;
 }
 async function account(label, role, options = {}) {
@@ -139,6 +145,49 @@ try {
   assert.equal(detail.interactions.filter(row => row.actorType === 'STAFF').length, 4);
   assert(!(await request(other, '/customer-service/cases/mine')).some(row => row.id === id));
 
+  // F04: real HTTP reads issue session/context-bound receipts. Invalid, stale,
+  // expired or withdrawn authority must leave both source and audit untouched.
+  const secondAdminSession = { ...admin, token: (await request(null, '/auth/login', { email: admin.email, password }, 200)).accessToken };
+  const monitored = await createCase(customer, 'SAFETY_CONCERN'), monitoredPath = management(monitored.id);
+  let observed = await request(admin, monitoredPath);
+  assert.equal(observed.review.actorAccountId, admin.id);
+  assert.equal(observed.review.sourceUpdatedAt, observed.updatedAt);
+  assert.equal(Date.parse(observed.review.expiresAt) - Date.parse(observed.review.observedAt), 120000);
+  const claims = JSON.parse(Buffer.from(observed.review.token.split('.')[0], 'base64url').toString());
+  assert.equal('subject' in claims, false); assert.equal('message' in claims, false); assert.equal('description' in claims, false);
+  assert.equal(claims.caseId, monitored.id); assert.match(claims.sourceDigest, /^[a-f0-9]{64}$/);
+  const assignmentBody = { assignedAccountId: admin.id, dueAt: deadline() };
+  const beforeInvalid = await state(monitored.id), beforeInvalidAudit = await auditCount(monitored.id);
+  await request(admin, monitoredPath + '/assign', assignmentBody, 409, false);
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token + 'tampered' }, 409, false);
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token.split('.')[0] + '.' + 'é'.repeat(43) }, 409, false);
+  await request(peer, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 409, false);
+  await request(secondAdminSession, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 409, false);
+  await request(admin, path + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 409, false);
+  const expiredClock = Date.now();
+  const expiredClaims = { ...claims, observedAt: expiredClock - 240000, expiresAt: expiredClock - 120000 };
+  const expiredPayload = Buffer.from(JSON.stringify(expiredClaims)).toString('base64url');
+  const expiredSignature = createHmac('sha256', process.env.JWT_SECRET).update('hydroland-customer-case-review-v1.' + expiredPayload).digest('base64url');
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: expiredPayload + '.' + expiredSignature }, 409, false);
+  assert.deepEqual(await state(monitored.id), beforeInvalid); assert.equal(await auditCount(monitored.id), beforeInvalidAudit);
+
+  await db.roleAssignment.update({ where: { accountId_role: { accountId: admin.id, role: 'ADMIN' } }, data: { status: 'SUSPENDED' } });
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 403, false);
+  await db.roleAssignment.update({ where: { accountId_role: { accountId: admin.id, role: 'ADMIN' } }, data: { status: 'ACTIVE' } });
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 409, false);
+  observed = await request(admin, monitoredPath);
+  await request(customer, `/customer-service/cases/${monitored.id}/replies`, { message: 'A new safety observation arrived after the staff read.' });
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 409, false);
+  observed = await request(admin, monitoredPath);
+  await request(admin, monitoredPath + '/assign', { ...assignmentBody, reviewToken: observed.review.token }, 201, false);
+  const reviewedAssignment = (await request(admin, monitoredPath)).history.find(row => row.action === 'customer_case.assign');
+  assert.equal(reviewedAssignment.metadata.review.actorAccountId, admin.id);
+  assert.equal(reviewedAssignment.metadata.review.observedAt, observed.review.observedAt);
+  assert.equal(reviewedAssignment.metadata.review.sourceDigest, JSON.parse(Buffer.from(observed.review.token.split('.')[0], 'base64url').toString()).sourceDigest);
+  assert.equal('sessionId' in reviewedAssignment.metadata.review, false);
+  assert.equal((await state(monitored.id)).status, 'ASSIGNED', 'support action does not create a trip clearance');
+  await request(admin, monitoredPath + '/wait', { message: 'A successful action invalidates its previous read.', reviewToken: observed.review.token }, 409, false);
+
   // Owner membership and organization scope are checked again for every response.
   const orgCase = await createCase(customer, 'SUPPORT', org.id), orgPath = management(orgCase.id);
   await request(admin, orgPath + '/assign', { assignedAccountId: admin.id, dueAt: deadline() });
@@ -164,8 +213,10 @@ try {
   const race = await createCase(customer), racePath = management(race.id);
   await request(admin, racePath + '/assign', { assignedAccountId: admin.id, dueAt: deadline() });
   async function concurrent(path, actor, body) {
+    const staffAction = /\/customer-service\/admin\/cases\//.test(path);
+    if (staffAction) body = { ...body, reviewToken: (await request(actor, path.replace(/\/[^/]+$/, ''))).review.token };
     const results = await Promise.all([1, 2].map(() => fetch(base + path, { method: 'POST', headers: { authorization: 'Bearer ' + actor.token, 'content-type': 'application/json' }, body: JSON.stringify(body) })));
-    assert.deepEqual(results.map(result => result.status).sort(), [201, 400]);
+    assert.deepEqual(results.map(result => result.status).sort(), [201, staffAction ? 409 : 400]);
     await Promise.all(results.map(result => result.arrayBuffer()));
   }
   await concurrent(racePath + '/resolve', admin, { message: 'Concurrent synthetic resolution.' });
@@ -205,7 +256,14 @@ try {
   assert(!queue.items.some(row => row.id === protectedCase.id)); assert(queue.items.some(row => row.id === id));
   await request(admin, '/customer-service/admin/cases?page=0', undefined, 400);
 
-  console.log('Customer-case HTTP/PostgreSQL lifecycle passed: verified admin assignment, explicit UTC/offset deadlines, overdue indication, existing escalation routing, assigned resolution, requester objection and acceptance before closure, tenant/member isolation, closed-reply denial, concurrent once-only transitions, audit rollback, and provider-appeal crossover denial. No external messages, default SLA duration or financial action.');
+  const browserCase = await createCase(customer, 'SAFETY_CONCERN');
+  const browserSession = await request(null, '/auth/login', { email: admin.email, password }, 200);
+  const { customerCaseLiveBrowser } = await import('./customer-case-live-browser.mjs');
+  await customerCaseLiveBrowser({ apiBase: base, session: { ...browserSession, accountId: admin.id }, caseId: browserCase.id,
+    customerReply: () => request(customer, `/customer-service/cases/${browserCase.id}/replies`, { message: 'Native browser source changed after review.' }),
+    readCase: () => state(browserCase.id), readAudit: () => db.auditEvent.findMany({ where: { resource: 'CustomerCase', resourceId: browserCase.id }, orderBy: { occurredAt: 'asc' } }) });
+
+  console.log('Customer-case HTTP/PostgreSQL lifecycle and F04 passed: verified admin assignment, explicit deadlines, session-bound signed fresh reads, tamper/expiry/actor/session/source/re-granted-role denial, new-reply invalidation, reviewed action audit, existing escalation, requester-only closure, tenant isolation, concurrent once-only transitions, audit rollback and provider-appeal denial. No external messages, default SLA duration, trip clearance or financial action.');
 } finally {
   await clearAuditFailure().catch(() => {});
   const accountIds = accounts.map(row => row.id), personIds = accounts.map(row => row.personId), organizationIds = organizations.map(row => row.id);

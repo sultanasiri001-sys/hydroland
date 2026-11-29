@@ -106,6 +106,11 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/form-library-api.pid ]; then kill "$(cat /tmp/form-library-api.pid)" || true; fi
+      - name: Prepare the connected customer-case browser used by the grouped replay
+        if: ${{ !cancelled() && steps.form_acceptance.outcome != 'skipped' }}
+        run: |
+          npm run build -w @hydroland/web
+          npx playwright install --only-shell chromium
       - name: Diagnose the unchanged grouped API integration step
         if: ${{ !cancelled() && steps.form_acceptance.outcome != 'skipped' }}
         run: node apps/api/scripts/form-library-integration-diagnostics.cjs

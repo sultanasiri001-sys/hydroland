@@ -18,14 +18,26 @@ export interface ExecutiveGovernanceSnapshot {
 export class ExecutiveGovernanceIntelligenceService {
   snapshot(bodies: GovernanceBody[], mandates: ExecutiveMandate[], decisions: ExecutiveDecision[], now = new Date()): ExecutiveGovernanceSnapshot {
     const activeGovernanceBodies = bodies.filter((item) => item.active).length;
-    const activeMandates = mandates.filter((item) => item.active && authorityCurrent(item, now)).length;
+    const currentMandates = mandates.filter((item) => item.active && authorityCurrent(item, now) &&
+      Boolean(item.sourceReference?.trim()) && Array.isArray(item.authorityScope) &&
+      item.authorityScope.length > 0 && item.authorityScope.every((scope) => typeof scope === 'string' && Boolean(scope.trim())));
+    const activeMandates = currentMandates.length;
     const draftDecisions = decisions.filter((item) => item.status === ExecutiveDecisionStatus.DRAFT).length;
     const issuedDecisions = decisions.filter((item) => item.status === ExecutiveDecisionStatus.ISSUED).length;
     const closedDecisions = decisions.filter((item) => item.status === ExecutiveDecisionStatus.CLOSED).length;
     const supersededDecisions = decisions.filter((item) => item.status === ExecutiveDecisionStatus.SUPERSEDED).length;
-    const activeMandateOwners = new Set(mandates.filter((item) => item.active && authorityCurrent(item, now)).map((item) => item.ownerAccountId));
+    // An owner's mandate in another organization or for another action is not
+    // evidence of coverage. This is an advisory observation, never permission
+    // to execute the decision; the native operation still checks its authority.
     const issuedDecisionsWithoutActiveMandateCoverage = decisions.filter((item) =>
-      item.status === ExecutiveDecisionStatus.ISSUED && !activeMandateOwners.has(item.issuedByAccountId)
+      item.status === ExecutiveDecisionStatus.ISSUED && !(
+        item.sourceType === 'HUMAN_DECISION' && Boolean(item.sourceReference?.trim()) && authorityCurrent(item, now) &&
+        Array.isArray(item.authorityScope) && item.authorityScope.length > 0 &&
+        item.authorityScope.every((scope) => typeof scope === 'string' && Boolean(scope.trim())) &&
+        item.authorityScope.every((scope) => currentMandates.some((mandate) =>
+          mandate.organizationId === item.organizationId && mandate.ownerAccountId === item.issuedByAccountId &&
+          mandate.authorityScope.includes(scope)))
+      )
     ).length;
 
     const alerts: string[] = [];

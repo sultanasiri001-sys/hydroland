@@ -25,6 +25,10 @@ async function account(name,admin=false) {
   return {...a,token:payload+'.'+createHmac('sha256',process.env.JWT_SECRET).update(payload).digest('base64url')};
 }
 async function call(a,path,body,expect=body===undefined?200:201){
+  if(body&&/\/customer-service\/admin\/cases\/[^/]+\/(assign|wait|escalate|resolve)$/.test(path)){
+    const response=await fetch(base+path.replace(/\/[^/]+$/,''),{headers:{Authorization:'Bearer '+a.token}});
+    const detail=await response.json();if(response.ok)body={...body,reviewToken:detail.review.token};
+  }
   const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const value=await r.json(); assert.equal(r.status,expect,JSON.stringify(value));return value;
 }

@@ -5,7 +5,7 @@ const {randomUUID} = require('node:crypto');
 const {Prisma} = require('@prisma/client');
 const {openFixture} = require('./mixed-commerce-fixture.cjs');
 
-(async () => {
+async function runMixedCommerceAcceptance({afterAcceptance} = {}) {
   const f = await openFixture();
   const {db, call, ok, denied, buyer, stranger, center, requests} = f;
   const passed = [];
@@ -240,7 +240,13 @@ const {openFixture} = require('./mixed-commerce-fixture.cjs');
       const {verifyFinancialLifecycle} = require('./mixed-commerce-finance-checks.cjs');
       financial = await verifyFinancialLifecycle(f, {main, order, collected, check});
     }
-    console.log(JSON.stringify({suite: 'B08_MIXED_NATIVE_ORDER', passed: passed.length, orderId: order.id, kinds: order.lines.map(row => row.kind),
-      totalMinor: order.totalMinor, paymentMode: order.paymentMode, provider: 'SYNTHETIC_LOOPBACK', database: 'DISPOSABLE_LOOPBACK', financial, checks: passed}, null, 2));
+    const receipt = {suite: 'B08_MIXED_NATIVE_ORDER', passed: passed.length, orderId: order.id, kinds: order.lines.map(row => row.kind),
+      totalMinor: order.totalMinor, paymentMode: order.paymentMode, provider: 'SYNTHETIC_LOOPBACK', database: 'DISPOSABLE_LOOPBACK', financial, checks: passed};
+    if (afterAcceptance) await afterAcceptance(f, {main, order, collected, financial, receipt});
+    console.log(JSON.stringify(receipt, null, 2));
+    return receipt;
   } finally {await f.close();}
-})().catch(error => {console.error(error); process.exitCode = 1;});
+}
+
+exports.runMixedCommerceAcceptance = runMixedCommerceAcceptance;
+if (require.main === module) runMixedCommerceAcceptance().catch(error => {console.error(error); process.exitCode = 1;});

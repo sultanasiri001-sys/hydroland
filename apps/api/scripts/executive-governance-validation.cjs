@@ -49,4 +49,54 @@ assert.equal(o.readiness({...base,decision:{...issued,sourceType:'AI_RECOMMENDAT
 const closed=w.close(issued,'chair-1',result,at);assert.deepEqual(closed.result,result);assert.equal(closed.closedAt,at);
 const ended=i.snapshot([body],[{...mandate,expiresAt:at}],[],at);assert.equal(ended.activeMandates,0);
 assert.equal(o.readiness(base,at).allowed,true);
+// F06: an advisory coverage count must not hide a missing source or borrow
+// authority from another organization, person, scope or validity window.
+const evaluationCases=[];
+const sourceDecision={...issued,issuedByAccountId:'delegate-1',authorityScope:['FINANCE','HR']};
+const coveredMandate={...mandate,authorityScope:['FINANCE','HR']};
+function coverageCase(name,decision,mandates,expectedMissing){
+ const before=JSON.stringify({decision,mandates});
+ const snapshot=i.snapshot([body],mandates,[decision],at);
+ assert.equal(snapshot.issuedDecisionsWithoutActiveMandateCoverage,expectedMissing,name);
+ assert.equal(snapshot.alerts.includes('EXECUTIVE_AUTHORITY_COVERAGE_REVIEW'),expectedMissing>0,name);
+ assert.equal(i.automationSignals(snapshot).includes('REVIEW_EXECUTIVE_AUTHORITY_COVERAGE'),expectedMissing>0,name);
+ assert.equal(JSON.stringify({decision,mandates}),before,'advisory projection must not mutate a source');
+ evaluationCases.push({caseId:name,result:'PASS',expectedMissing,observedMissing:snapshot.issuedDecisionsWithoutActiveMandateCoverage});
+}
+coverageCase('current_same_person_organization_and_all_scopes',sourceDecision,[coveredMandate],0);
+coverageCase('another_organization_cannot_hide_missing_coverage',sourceDecision,[{...coveredMandate,organizationId:'other-org'}],1);
+coverageCase('another_person_cannot_hide_missing_coverage',sourceDecision,[{...coveredMandate,ownerAccountId:'other-person'}],1);
+coverageCase('partial_scope_cannot_cover_all_decision_actions',sourceDecision,[mandate],1);
+coverageCase('unrelated_scope_cannot_hide_missing_coverage',sourceDecision,[{...coveredMandate,authorityScope:['TRAINING']}],1);
+coverageCase('each_action_has_current_evidence_in_the_same_organization',sourceDecision,[mandate,{...mandate,id:'hr-only',authorityScope:['HR']}],0);
+coverageCase('missing_mandate_source',sourceDecision,[{...coveredMandate,sourceReference:' '}],1);
+coverageCase('empty_mandate_scope',sourceDecision,[{...coveredMandate,authorityScope:[]}],1);
+coverageCase('invalid_mandate_scope',sourceDecision,[{...coveredMandate,authorityScope:['FINANCE','HR',' ']}],1);
+coverageCase('expired_mandate_at_exact_boundary',sourceDecision,[{...coveredMandate,expiresAt:at}],1);
+coverageCase('future_mandate',sourceDecision,[{...coveredMandate,validFrom:new Date('2026-11-14T00:00:00Z')}],1);
+coverageCase('inactive_mandate',sourceDecision,[{...coveredMandate,active:false}],1);
+coverageCase('missing_human_decision_source',{...sourceDecision,sourceReference:''},[coveredMandate],1);
+coverageCase('recommendation_is_not_a_human_decision',{...sourceDecision,sourceType:'AI_RECOMMENDATION'},[coveredMandate],1);
+coverageCase('empty_decision_scope',{...sourceDecision,authorityScope:[]},[coveredMandate],1);
+coverageCase('expired_decision',{...sourceDecision,expiresAt:at},[coveredMandate],1);
+coverageCase('closed_decision_does_not_count_as_current_issued',{...sourceDecision,status:ExecutiveDecisionStatus.CLOSED},[],0);
+coverageCase('current_complete_mandate_remains_visible_among_invalid_records',sourceDecision,[{...coveredMandate,organizationId:'other-org'},coveredMandate,{...coveredMandate,active:false}],0);
+assert.equal(i.snapshot([body],[{...coveredMandate,sourceReference:''},{...coveredMandate,authorityScope:[]}],[],at).activeMandates,0);
+if(process.env.F06_EVIDENCE_FILE){
+ const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),{execFileSync}=require('node:child_process');
+ const repo=path.resolve(__dirname,'../../..');
+ const sourceFiles=['apps/api/src/executive-governance/executive-governance-intelligence.service.ts','apps/api/src/executive-governance/executive-authority.policy.ts','apps/api/src/executive-governance/executive-governance-operations.service.ts','apps/api/src/executive-governance/executive-governance-workflow.service.ts','apps/api/scripts/executive-governance-validation.cjs'];
+ const evidence={schemaVersion:'F06.synthetic-advisory-evaluation.v1',observedAt:new Date().toISOString(),nodeVersion:process.version,
+  sourceCommit:execFileSync('git',['rev-parse','HEAD'],{cwd:repo,encoding:'utf8'}).trim(),
+  sourceTree:execFileSync('git',['rev-parse','HEAD^{tree}'],{cwd:repo,encoding:'utf8'}).trim(),
+  workingSourcesMatchCommit:sourceFiles.every(file=>fs.readFileSync(path.join(repo,file)).equals(execFileSync('git',['show',`HEAD:${file}`],{cwd:repo}))),
+  sourceFiles:sourceFiles.map(file=>({file,sha256:createHash('sha256').update(fs.readFileSync(path.join(repo,file))).digest('hex')})),
+  dataset:{kind:'SYNTHETIC',scope:'Deterministic executive coverage signals',asOf:at.toISOString(),cases:evaluationCases.length},
+  measurement:{passed:evaluationCases.length,failed:0,cases:evaluationCases},
+  modelCalls:0,externalMessages:0,productionWrites:0,predictiveIncidentModelEvaluation:'NOT_RUN',
+  realDataRights:'NOT_SUPPLIED',approvedAcceptanceCriteria:'NOT_SUPPLIED',qualifiedIndependentAcceptance:'NOT_RECORDED',productionAccuracy:null,
+  limits:['Signals are read-only recommendations and never grant native operational authority.','These synthetic boundary tests are not a measure of incident-model accuracy or a D19 approval.','Real evaluation requires the data owner, permitted-use evidence, dated sample, approved criteria and qualified independent reviewer.']};
+ fs.mkdirSync(path.dirname(path.resolve(process.env.F06_EVIDENCE_FILE)),{recursive:true});fs.writeFileSync(process.env.F06_EVIDENCE_FILE,JSON.stringify(evidence,null,2)+'\n');
+}
+console.log(`F06 synthetic advisory coverage evaluation passed: ${evaluationCases.length}/${evaluationCases.length}; no model calls, messages or production writes.`);
 console.log('Executive Governance validation passed.');

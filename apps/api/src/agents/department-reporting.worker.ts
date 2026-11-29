@@ -8,7 +8,8 @@ import { lockAdminIdentities } from '../admin/admin-authorization';
 import { record } from '../hr/staffing-catalog';
 import { DepartmentReportingService } from './department-reporting.service';
 import { GovernanceReviewInboxService } from './governance-review-inbox.service';
-import { executiveReportContext, parseReportCycle, ReportCycle, REPORT_NOTIFICATION, REPORT_OFFICE_LABELS, REPORT_PREFIX, requireReportOwner } from './executive-report.domain';
+import { executiveReportContext, parseReportCycle, reportModelInput, ReportCycle, REPORT_NOTIFICATION, REPORT_OFFICE_LABELS, REPORT_PREFIX, requireReportOwner } from './executive-report.domain';
+import { renderVerifiedExecutiveReport } from './executive-report-renderer';
 import { uuid } from './agent-runtime.domain';
 
 const json=(value:unknown):Prisma.InputJsonValue=>JSON.parse(JSON.stringify(value));
@@ -69,7 +70,11 @@ export class DepartmentReportingWorker implements OnModuleInit,OnModuleDestroy {
       await tx.notification.update({where:{id:row.id},data:{payload:json(updated)}});
       await this.audit.record({action:'EXECUTIVE_REPORT_EMAIL_DISPATCHED',resource:'Notification',resourceId:row.id,metadata:{cycleId:cycle.id,attemptId,approved:false}},tx);
       const manifest=bundle.entries.map(e=>`${e.departmentName}: ${REPORT_OFFICE_LABELS[e.officeStatus]||'تحتاج مراجعة'}`).join('\n');
-      return{id:row.id,cycleId:cycle.id,attemptId,attempts:attempts+1,to:owner.email,text:`تقرير عبدالله عن إدارات هيدرولاند\n\n${task.result}\n\nحالات مكتب الحوكمة والامتثال والجودة كما سُجلت:\n${manifest}\n\nالتقرير للمتابعة واتخاذ القرار. الاعتماد النهائي لسلطان؛ لم ينفذ هذا التقرير أي إجراء.`,payload:updated};
+      // Historical pending tasks can retain old generated prose. As in the
+      // owner view, derive delivery facts from the revalidated source bundle
+      // without rewriting that original task, its revision or usage receipt.
+      const verifiedText=renderVerifiedExecutiveReport(reportModelInput(bundle));
+      return{id:row.id,cycleId:cycle.id,attemptId,attempts:attempts+1,to:owner.email,text:`تقرير عبدالله عن إدارات هيدرولاند\n\n${verifiedText}\n\nحالات مكتب الحوكمة والامتثال والجودة كما سُجلت:\n${manifest}\n\nالتقرير للمتابعة واتخاذ القرار. الاعتماد النهائي لسلطان؛ لم ينفذ هذا التقرير أي إجراء.`,payload:updated};
     }).catch(async error=>{
       if(!(error instanceof ForbiddenException||error instanceof ConflictException))throw error;
       // A revoked owner or stale report must not pin the oldest pending row.
