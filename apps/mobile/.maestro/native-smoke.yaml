@@ -25,6 +25,15 @@ name: Native installation, guest UI and encrypted-storage capabilities
 - runFlow:
     when:
       platform: iOS
+    commands:
+      # iOS can present link consent after openLink returns. Wait for consent
+      # or the destination before deciding whether the dialog needs handling.
+      - extendedWaitUntil:
+          visible: 'Open in .*HYDROLAND QA.*|Run local capability check'
+          timeout: 60000
+- runFlow:
+    when:
+      platform: iOS
       visible: 'Open in .*HYDROLAND QA.*'
     commands:
       - tapOn:

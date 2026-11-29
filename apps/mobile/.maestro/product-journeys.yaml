@@ -271,6 +271,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-notifications
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: nav-notifications
@@ -469,6 +470,7 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     element:
       id: nav-notifications
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: nav-notifications

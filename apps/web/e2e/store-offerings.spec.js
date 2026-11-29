@@ -273,6 +273,65 @@ test('center discount dashboard updates its own SKU and reports only its order p
  await expect(row).toHaveCount(0);await expect(exportButton).toBeDisabled();
 });
 
+const comparisonFixture={basis:'ORIGINAL_STORE_ORDER_ITEMS',timeZone:'Asia/Riyadh',
+ current:{from:'2026-11-02',to:'2026-11-02'},comparison:{from:'2026-11-01',to:'2026-11-01'},groups:[
+  {currency:'SAR',status:'CREATED',current:{orderCount:'208',totalMinor:'21100'},comparison:{orderCount:'2',totalMinor:'1000'},change:{orderCount:'206',totalMinor:'20100'}},
+  {currency:'USD',status:'FULFILLED',current:{orderCount:'1',totalMinor:'9007199254740993'},comparison:{orderCount:'2',totalMinor:'9007199254740994'},change:{orderCount:'-1',totalMinor:'-1'}},
+ ]};
+async function comparisonForm(page){
+ const reports=page.locator('.hl-store-provider .hl-catalog-dashboard > details');await reports.locator('> summary').click();
+ const panel=reports.locator('[data-order-comparison]');
+ for(const [name,value]of Object.entries({from:'2026-11-02',to:'2026-11-02',compareFrom:'2026-11-01',compareTo:'2026-11-01'}))await panel.locator(`[name=${name}]`).fill(value);
+ return panel;
+}
+for(const language of ['ar','en'])test(`center period comparison preserves full totals, currencies, exact CSV and narrow layout (${language})`,async({page},testInfo)=>{
+ await setup(page,true);if(language==='en')await page.evaluate(()=>window.HydrolandI18n.setLocale('en'));
+ const panel=await comparisonForm(page);let reads=0;
+ await page.route('**/api/v1/store/provider/reports/orders/comparison?*',route=>{
+  reads++;expect(Object.fromEntries(new URL(route.request().url()).searchParams)).toEqual({from:'2026-11-02',to:'2026-11-02',compareFrom:'2026-11-01',compareTo:'2026-11-01'});
+  return json(route,comparisonFixture);
+ });
+ const refresh=panel.locator('[type=submit]'),exportButton=panel.locator('[data-export-comparison]');
+ await expect(exportButton).toBeDisabled();await refresh.click();await expect(panel.locator('table')).toHaveCount(2);
+ await expect(panel).toContainText(language==='en'?'not collections or net revenue':'لا تمثل التحصيل أو صافي الإيراد');
+ const first=panel.getByRole('table').first();await expect(first).toContainText('208');await expect(first).toContainText('211.00 SAR');await expect(first).toContainText('2026-11-02');
+ const second=panel.getByRole('table').last();await expect(second).toContainText('90071992547409.93 USD');await expect(second).toContainText('90071992547409.94 USD');await expect(second).toContainText('-0.01 USD');
+ const downloading=page.waitForEvent('download');await exportButton.click();const file=await downloading;
+ expect(file.suggestedFilename()).toBe('hydroland-order-comparison.csv');const csv=await readFile(await file.path(),'utf8');
+ expect(csv).toContain('"SAR","CREATED","208","211.00","2","10.00","206","201.00"');
+ expect(csv).toContain('"90071992547409.93"');expect(csv).toContain('"\'-0.01"');expect(csv).toContain('2026-11-01');
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await panel.screenshot({path:testInfo.outputPath('order-comparison-'+language+'.png')});
+ await panel.locator('[name=from]').fill('2026-11-03');await expect(panel.locator('table')).toHaveCount(0);await expect(exportButton).toBeDisabled();
+ await refresh.click();await expect(panel.locator('[role=status]')).toHaveText(language==='en'?'The end date precedes the start date.':'سبق تاريخ النهاية تاريخ البداية.');expect(reads).toBe(1);
+});
+
+test('center period comparison discards stale requests and clears values when access is revoked',async({page})=>{
+ const state=await setup(page,true),panel=await comparisonForm(page);
+ let pending;await page.route('**/api/v1/store/provider/reports/orders/comparison?*',async route=>{
+  await new Promise(resolve=>{pending=async()=>{await json(route,comparisonFixture);resolve()}});
+ });
+ const refresh=panel.locator('[type=submit]'),exportButton=panel.locator('[data-export-comparison]');
+ await refresh.click();await expect.poll(()=>Boolean(pending)).toBe(true);
+ await panel.locator('[name=to]').fill('2026-11-03');await pending();pending=null;
+ await expect(refresh).toBeEnabled();await expect(panel.locator('table')).toHaveCount(0);await expect(exportButton).toBeDisabled();
+ await panel.locator('[name=to]').fill('2026-11-02');await refresh.click();await expect.poll(()=>Boolean(pending)).toBe(true);await pending();pending=null;
+ await expect(panel.locator('table')).toHaveCount(2);await expect(exportButton).toBeEnabled();
+ await refresh.click();await expect.poll(()=>Boolean(pending)).toBe(true);state.active=false;
+ await page.evaluate(()=>window.HydrolandProfile.load());await expect(page.locator('.hl-store-provider')).toBeHidden();
+  await pending();await expect(panel).toHaveCount(0);
+  await expect(page.locator('.hl-store-provider')).not.toContainText('90071992547409.93');
+});
+
+test('center period comparison clears failed results and supports an empty retry',async({page})=>{
+ await setup(page,true);const panel=await comparisonForm(page);let mode='success';
+ await page.route('**/api/v1/store/provider/reports/orders/comparison?*',route=>mode==='error'?json(route,{message:'synthetic failure'},503):json(route,{...comparisonFixture,groups:mode==='empty'?[]:comparisonFixture.groups}));
+ const refresh=panel.locator('[type=submit]'),exportButton=panel.locator('[data-export-comparison]');
+ await refresh.click();await expect(panel.locator('table')).toHaveCount(2);mode='error';await refresh.click();
+ await expect(panel.locator('[role=status]')).toHaveText('تعذر تحميل التقرير.');await expect(panel.locator('table')).toHaveCount(0);await expect(exportButton).toBeDisabled();
+ mode='empty';await refresh.click();await expect(panel.locator('[role=status]')).toHaveText('لا توجد طلبات في الفترتين.');await expect(exportButton).toBeEnabled();
+});
+
 test('center moves a SKU out of published stock into a warehouse on mobile',async({page})=>{
  const state=await setup(page,true);
  const stock={locations:[{id:'warehouse',title:'مستودع المرسى',code:'WH-A'}],units:[],

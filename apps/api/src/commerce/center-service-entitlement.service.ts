@@ -1,10 +1,11 @@
 import { proofOfBookingPoints } from '../rewards/booking-points';
+import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../database/database.service';
 import { FinanceAccessService, FinanceEmploymentScope } from '../finance/finance-access.service';
 import { platformOrganization } from '../hr/staffing-catalog';
-import { CenterTripEntitlementInput, evaluateCenterTripEntitlement } from './center-service-entitlement';
+import { CenterTripEntitlementInput, entitlementContractHash, evaluateCenterTripEntitlement } from './center-service-entitlement';
 
 const object = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200;
@@ -159,6 +160,82 @@ export class CenterServiceEntitlementService {
     return this.db.serializable(async tx => {
       const scope = await this.scope(tx, accountId, centerOrgUnitId);
       return (await this.resolve(tx, scope, bookingId)).readiness;
+    });
+  }
+
+  /** Read-only statement comparison. Matching source details does not attest bank receipt. */
+  async compareTransfer(accountId: string, centerId: string, bookingId: string, statement: Record<string, unknown>) {
+    if (!object(statement) || Object.keys(statement).some(key => !['transferReference', 'settlementEntryId',
+      'beneficiaryOrganizationId', 'invoiceNumber', 'amountMinor', 'currency'].includes(key))
+      || !identifier(statement.transferReference) || !identifier(statement.settlementEntryId)
+      || !identifier(statement.beneficiaryOrganizationId) || !identifier(statement.invoiceNumber)
+      || !minor(statement.amountMinor) || statement.amountMinor === 0
+      || typeof statement.currency !== 'string' || !/^[A-Z]{3}$/.test(statement.currency)) {
+      throw new BadRequestException('تحقق من مرجع الحوالة والمستفيد والفاتورة والقيد والمبلغ والعملة.');
+    }
+    return this.db.serializable(async tx => {
+      const scope = await this.scope(tx, accountId, centerId);
+      const { readiness, input, existing, allocation } = await this.resolve(tx, scope, bookingId);
+      if (!existing || existing.type !== 'SETTLEMENT' || existing.status !== 'APPROVED' || !existing.approvedAt
+        || existing.createdAt > existing.approvedAt || existing.approvedAt > new Date() || existing.postedAt || existing.postedByAccountId
+        || !existing.approvedByAccountId || existing.approvedByAccountId === existing.requestedByAccountId
+        || !input.payment || !input.collection || !input.completion || !allocation || !readiness.netPayoutAmountMinor
+        || readiness.grossReadiness !== 'ELIGIBLE' || input.ambiguousSettlement
+        || existing.amountMinor !== readiness.netPayoutAmountMinor || existing.currency !== readiness.currency
+        || existing.financeAccountId !== allocation.financeAccountId || readiness.reviewReasons.some(
+          reason => reason !== 'EXISTING_SETTLEMENT_REQUIRES_CURRENT_RECONCILIATION')) {
+        throw new ConflictException('تحتاج التسوية إلى قيد معتمد وأدلة استحقاق سارية.');
+      }
+      const approval = await tx.financeApproval.findFirst({where:{financeEntryId:existing.id, status:'APPROVED',
+        requestedByAccountId:existing.requestedByAccountId, decidedByAccountId:existing.approvedByAccountId, decidedAt:existing.approvedAt,
+        createdAt:{lte:existing.approvedAt}},select:{id:true}});
+      const ledger = await tx.financeAccount.findFirst({where:{id:existing.financeAccountId,organizationId:scope.organizationId,currency:existing.currency,active:true},select:{id:true}});
+      const prepared = await tx.auditEvent.findFirst({where:{resource:'FinanceEntry',resourceId:existing.id,action:'CENTER_SERVICE_SETTLEMENT_PREPARED'},
+        orderBy:[{occurredAt:'asc'},{id:'asc'}],select:{metadata:true,occurredAt:true}});
+      const original = await tx.accountInvoiceDocument.findUnique({where:{sourceType_sourceId:{sourceType:'TRIP_PAYMENT',sourceId:input.payment.id}}});
+      const invoice = await tx.invoice.findUnique({where:{paymentId:input.payment.id}});
+      const evidence = object(prepared?.metadata);
+      const paymentHash = entitlementContractHash(input.payment.contractSnapshot);
+      if (!approval || !ledger || !prepared || prepared.occurredAt > existing.approvedAt
+        || evidence?.organizationId !== scope.organizationId || evidence?.bookingId !== input.booking.id
+        || evidence?.paymentId !== input.payment.id || evidence?.completionEventId !== input.completion.id
+        || evidence?.contractHash !== readiness.contractHash || evidence?.netAmountMinor !== existing.amountMinor
+        || evidence?.currency !== existing.currency || evidence?.allocationApprovalEventId !== readiness.allocationApprovalEventId
+        || evidence?.collectionFinanceEntryId !== input.collection.id || !original
+        || original.sellerId !== scope.organizationId || original.buyerOrganizationId !== input.booking.organizationId
+        || createHash('sha256').update(original.content).digest('hex') !== original.sha256
+        || !invoice || !['ISSUED','PAID'].includes(invoice.status) || !invoice.issuedAt || invoice.issuedAt > new Date()
+        || entitlementContractHash(invoice.contractSnapshot) !== paymentHash) {
+        throw new ConflictException('راجع أصل فاتورة المركز وإثبات اعتماد القيد.');
+      }
+      if (input.booking.organizationId) {
+        const finalization = await tx.organizationBookingInvoiceFinalization.findUnique({where:{paymentId:input.payment.id}});
+        const collection = finalization ? await tx.commerceCollectionEvidence.findUnique({where:{id:finalization.collectionEvidenceId}}) : null;
+        // Organization invoices keep a platform-internal number on Invoice. The
+        // seller's original number is bound to the immutable finalization record.
+        if (!finalization || finalization.invoiceId !== invoice.id || finalization.sellerId !== scope.organizationId
+          || finalization.buyerOrganizationId !== input.booking.organizationId || finalization.number !== original.number
+          || finalization.issuedAt.getTime() !== invoice.issuedAt.getTime() || finalization.finalizedAt > new Date()
+          || finalization.documentSha256 !== original.sha256 || finalization.contractHash !== paymentHash
+          || finalization.collectionFinanceEntryId !== input.collection.id
+          || !collection || collection.sourceType !== 'ORGANIZATION_BOOKING_PREPAYMENT' || collection.sourceId !== input.booking.id
+          || collection.organizationId !== scope.organizationId || collection.customerAccountId !== input.payment.accountId
+          || collection.financeEntryId !== input.collection.id || collection.amountMinor !== input.payment.amountMinor
+          || collection.currency !== input.payment.currency || collection.providerPaymentId !== input.payment.moyasarPaymentId
+          || collection.providerInvoiceId !== input.payment.providerReference || collection.providerCapturedMinor !== input.payment.amountMinor
+          || collection.providerRefundedMinor !== 0 || object(collection.providerSnapshot)?.paymentId !== input.payment.id
+          || entitlementContractHash(collection.contractSnapshot) !== paymentHash) {
+          throw new ConflictException('راجع اعتماد أصل فاتورة الجهة وربطه بتحصيل هذا الحجز.');
+        }
+      } else if (invoice.number !== original.number) {
+        throw new ConflictException('رقم أصل الفاتورة لا يطابق فاتورة هذه الدفعة.');
+      }
+      const expected = {beneficiaryOrganizationId:scope.organizationId,settlementEntryId:existing.id,
+        invoiceNumber:original.number,amountMinor:existing.amountMinor,currency:existing.currency};
+      const differences = Object.entries(expected).filter(([key,value]) => statement[key] !== value).map(([key]) => key);
+      return {transferReference:statement.transferReference, expected, differences,
+        comparison: differences.length ? 'MISMATCH' : 'DETAILS_MATCH',
+        transferReferenceVerified:false, bankReceiptVerified:false, financialActionExecuted:false};
     });
   }
 
