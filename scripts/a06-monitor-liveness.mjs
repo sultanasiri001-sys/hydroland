@@ -117,7 +117,7 @@ function alertBody(result,env,firstDetectedAt){
     'Manual runs and reruns do not fill scheduled coverage. Original first-attempt observations retain their original slots. Missed historical slots remain missing after recovery.',
     'Observer run: '+runUrl(env.GITHUB_RUN_ID),'Observer source: '+env.GITHUB_SHA,
     'No provider request, credential change, payment, email or business action is executed by this observer.',
-    'Both workflows depend on GitHub Actions; an independent monitoring service is still needed to observe a complete control-plane outage.'].join('\n\n');
+    'Both workflows depend on GitHub Actions and cannot report a complete GitHub control-plane outage until they run again. This check does not verify independent monitoring, including the Render observer. Any independent monitoring evidence must be assessed separately and cannot replace missing GitHub scheduled-observation slots.'].join('\n\n');
 }
 export function runMonitorLiveness({env=process.env,gh=defaultGh,now=Date.now()}={}){
   assertContext(env);
