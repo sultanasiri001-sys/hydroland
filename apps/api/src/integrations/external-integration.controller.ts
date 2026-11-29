@@ -148,12 +148,19 @@ export class ExternalIntegrationRegistry {
     const passed=statusCode>=200&&statusCode<300;
     const next:ExternalRecord={...row,state:passed?'TESTED_SANDBOX':'DRAFT',
       lastCheckAt:new Date().toISOString(),lastCheckResult:passed?'PASS':'FAIL',updatedAt:new Date().toISOString()};
-    await this.db.serializable(async tx=>{
-      await tx.operationalSetting.update({where:{key:PREFIX+id},data:{value:next as unknown as Prisma.InputJsonValue}});
+    const saved=await this.db.serializable(async tx=>{
+      const fresh=await tx.operationalSetting.findUnique({where:{key:PREFIX+id}});
+      if(!fresh)throw new BadRequestException('Integration not found.');
+      // A concurrent disable takes precedence over a delayed sandbox response.
+      const current=fresh.value as ExternalRecord;
+      if(current.state==='DISABLED')return current;
+      const result={...next,encryptedCredential:current.encryptedCredential};
+      await tx.operationalSetting.update({where:{key:PREFIX+id},data:{value:result as unknown as Prisma.InputJsonValue}});
       await this.audit.record({actorId:actor,action:'EXTERNAL_INTEGRATION_SANDBOX_TESTED',resource:'ExternalIntegration',resourceId:id,
         metadata:{statusCode,passed,host:url.hostname,method:'GET',productionEnabled:false}},tx);
+      return result;
     });
-    return {...safe(next),statusCode};
+    return {...safe(saved),statusCode};
   }
 }
 @UseGuards(AccessTokenGuard,AdminGuard)
