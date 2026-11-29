@@ -2173,6 +2173,7 @@ enum TrainingSessionStatus {
 }
 
 model TrainingEnrollment {
+  academyContent AcademyEnrollmentBinding?
   participationCase ParticipationCase?
   id String @id @default(uuid())
   storeCourseOfferId String?
@@ -2445,6 +2446,7 @@ enum StoreProductKind {
 }
 
 model StoreCourseOffer {
+ academyCurricula AcademyCurriculumVersion[]
  saleDetails Json?
  id String @id @default(uuid())
  organizationId String
@@ -4027,4 +4029,69 @@ model TripReturnRecord {
   trip Trip @relation(fields:[tripId],references:[id],onDelete:Restrict)
   recordedBy Account @relation(fields:[recordedByAccountId],references:[id],onDelete:Restrict)
   @@index([recordedByAccountId])
+}
+
+model AcademyCurriculumVersion {
+  id String @id @default(uuid())
+  offerId String
+  centerOrganizationId String
+  courseCode String
+  version Int
+  title String
+  rightsReference String
+  rightsValidUntil DateTime
+  contentHash String
+  state String @default("DRAFT")
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  fileSafetyReference String?
+  reviewedAt DateTime?
+  revokedByAccountId String?
+  revokedAt DateTime?
+  revokeReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  offer StoreCourseOffer @relation(fields:[offerId], references:[id], onDelete:Restrict)
+  lessons AcademyLesson[]
+  bindings AcademyEnrollmentBinding[]
+  @@unique([offerId,version])
+  @@index([centerOrganizationId,state,createdAt])
+}
+
+model AcademyLesson {
+  id String @id @default(uuid())
+  curriculumVersionId String
+  sequence Int
+  title String
+  text String?
+  pdfBytes Bytes?
+  pdfHash String?
+  contentHash String
+  curriculum AcademyCurriculumVersion @relation(fields:[curriculumVersionId], references:[id], onDelete:Restrict)
+  acknowledgements AcademyLessonAcknowledgement[]
+  @@unique([curriculumVersionId,sequence])
+}
+
+model AcademyEnrollmentBinding {
+  enrollmentId String @id
+  curriculumVersionId String
+  boundByAccountId String
+  createdAt DateTime @default(now())
+  enrollment TrainingEnrollment @relation(fields:[enrollmentId], references:[id], onDelete:Restrict)
+  curriculum AcademyCurriculumVersion @relation(fields:[curriculumVersionId], references:[id], onDelete:Restrict)
+  acknowledgements AcademyLessonAcknowledgement[]
+  @@index([curriculumVersionId])
+}
+
+model AcademyLessonAcknowledgement {
+  id String @id @default(uuid())
+  enrollmentId String
+  lessonId String
+  studentAccountId String
+  contentHash String
+  acknowledgedAt DateTime @default(now())
+  binding AcademyEnrollmentBinding @relation(fields:[enrollmentId], references:[enrollmentId], onDelete:Restrict)
+  lesson AcademyLesson @relation(fields:[lessonId], references:[id], onDelete:Restrict)
+  @@unique([enrollmentId,lessonId])
 }
