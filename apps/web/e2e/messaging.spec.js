@@ -54,8 +54,8 @@ test('messages control is auth-gated and authenticated member can read text/voic
 
 function privateWav(){const b=Buffer.alloc(32044);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(16000,24);b.writeUInt32LE(32000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(b.length-44,40);return b}
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done});return{promise,resolve}};
-async function historyFixture(page,{audioActive=true}={}){
-  const control={audioActive,audioPolicyGate:null,historyRequests:[],conversationRequests:[],reads:[],sends:[],historyError:false,listError:false,historyGate:null,conversationGate:null,sendGate:null};
+async function historyFixture(page,{audioActive=true,deferIndicatorRefresh=false}={}){
+  const control={audioActive,audioPolicyGate:null,indicatorGate:deferIndicatorRefresh?deferred():null,historyRequests:[],conversationRequests:[],reads:[],sends:[],historyError:false,listError:false,historyGate:null,conversationGate:null,sendGate:null};
   const profile={id:'history-owner',email:'owner@example.invalid',status:'ACTIVE',roleAssignments:[],person:{firstName:'History',lastName:'Owner',phone:null,professional:null}};
   const participants=[{accountId:profile.id,firstName:'History',lastName:'Owner'},{accountId:'history-peer',firstName:'History',lastName:'Peer'}];
   const message=(n,id='history-a')=>({id:`${id}-${n}`,conversationId:id,senderAccountId:'history-peer',senderFirstName:'History',senderLastName:'Peer',kind:'TEXT',body:`History message ${n}`,createdAt:'2026-10-01T00:00:00Z'});
@@ -88,6 +88,7 @@ async function historyFixture(page,{audioActive=true}={}){
     }
     control.conversationRequests.push(id);
     if(id==='history-a'&&control.conversationGate)await control.conversationGate.promise;
+    if(id==='history-a'&&control.indicatorGate&&control.conversationRequests.filter(value=>value===id).length>1)await control.indicatorGate.promise;
     return json(route,{...summary(id),...pageFor(id==='history-a'?messages:[message(900,'history-b')])});
   });
   await page.goto('/',{waitUntil:'domcontentloaded'});
@@ -131,6 +132,31 @@ for(const viewport of [{name:'desktop',width:1280,height:800},{name:'mobile',wid
   await dialog.locator('textarea[name="body"]').fill('Newest after 401');await dialog.locator('[data-message-form] button[type="submit"]').click();
   await expect(dialog.locator('[data-message-id="history-a-402"]')).toHaveText(/Newest after 401/);
   await expect(dialog.locator('[data-message-id="history-a-402"]')).toBeInViewport();await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+});
+
+
+for(const resolution of ['during','after'])test(`an indicator refresh resolving ${resolution} older history cannot reset its messages or cursor`,async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {control,dialog,select}=await historyFixture(page,{deferIndicatorRefresh:true});await select('history-a');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await expect.poll(()=>control.conversationRequests.filter(id=>id==='history-a').length).toBeGreaterThanOrEqual(2);
+  const older=dialog.locator('[data-load-older-messages]');control.historyGate=deferred();await older.click();
+  await expect.poll(()=>control.historyRequests.length).toBe(1);await expect(older).toBeDisabled();
+  const before=await dialog.locator('[data-message-id="history-a-202"]').evaluate(element=>element.getBoundingClientRect().top);
+  if(resolution==='during'){
+    control.indicatorGate.resolve();control.indicatorGate=null;
+    await page.waitForFunction(()=>window.__historyPending===1);
+  }
+  control.historyGate.resolve();control.historyGate=null;
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  if(resolution==='after'){control.indicatorGate.resolve();control.indicatorGate=null;}
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  const after=await dialog.locator('[data-message-id="history-a-202"]').evaluate(element=>element.getBoundingClientRect().top);
+  expect(Math.abs(before-after)).toBeLessThan(2);
+  await older.click();await expect(dialog.locator('[data-message-id]')).toHaveCount(401);await expect(older).toHaveCount(0);
+  expect(control.historyRequests).toEqual([{id:'history-a',cursor:'history-a-202'},{id:'history-a',cursor:'history-a-2'}]);
+  expect(await dialog.locator('[data-message-id]').evaluateAll(elements=>new Set(elements.map(element=>element.dataset.messageId)).size)).toBe(401);
 });
 
 test('older-history and initial conversation replies cannot replace newer navigation',async({page})=>{
