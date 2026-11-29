@@ -17,7 +17,9 @@ async function authorized<T>(request:(token:string)=>Promise<T>):Promise<T>{
  }
 }
 export function authorizedFetch<T>(path:string,init:RequestInit={}):Promise<T>{return authorized(token=>apiFetch<T>(path,init,token))}
-export function authorizedBinaryFetch(path:string,signal?:AbortSignal):Promise<ArrayBuffer>{return authorized(async token=>{
- const headers=new Headers();headers.set('Accept','application/octet-stream');headers.set('Authorization',`Bearer ${token}`);
- const response=await fetch(API_BASE_URL+path,{headers,signal});if(!response.ok)throw new ApiError(response.status,await response.text()||'Request failed');return response.arrayBuffer();
+export function authorizedBinaryRequest(path:string,init:RequestInit={}):Promise<ArrayBuffer>{return authorized(async token=>{
+ const headers=new Headers(init.headers);headers.set('Accept','application/octet-stream');headers.set('Authorization',`Bearer ${token}`);
+ if(typeof init.body==='string'&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
+ const response=await fetch(API_BASE_URL+path,{...init,headers});if(!response.ok)throw new ApiError(response.status,await response.text()||'Request failed');return response.arrayBuffer();
 })}
+export function authorizedBinaryFetch(path:string,signal?:AbortSignal):Promise<ArrayBuffer>{return authorizedBinaryRequest(path,{signal})}

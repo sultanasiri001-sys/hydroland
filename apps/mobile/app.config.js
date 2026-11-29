@@ -12,6 +12,16 @@ module.exports = ({ config }) => {
   const extra = { ...config.extra, hydrolandBuildProfile: profile };
   const ios = { ...config.ios };
   const android = { ...config.android, allowBackup: false };
+  const googleIosClientId = process.env.HYDROLAND_GOOGLE_IOS_CLIENT_ID?.trim();
+  const googlePlugins = [];
+  if (googleIosClientId) {
+    if (acceptance) throw new Error('Acceptance builds must not configure a real Google sign-in client.');
+    if (!/^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleIosClientId)) throw new Error('Invalid Google iOS client identifier.');
+    extra.googleIosClientId = googleIosClientId;
+    googlePlugins.push(['@react-native-google-signin/google-signin', {iosUrlScheme: 'com.googleusercontent.apps.' + googleIosClientId.replace('.apps.googleusercontent.com', '')}]);
+  } else {
+    delete extra.googleIosClientId;
+  }
   const projectId = process.env.HYDROLAND_EXPO_PROJECT_ID?.trim();
   if (projectId) {
     if (acceptance) throw new Error('Isolated acceptance builds must not connect an Expo provider project.');
@@ -57,6 +67,14 @@ module.exports = ({ config }) => {
     ...config,
     ...(acceptance ? { name: 'HYDROLAND QA', scheme: 'hydroland-qa' } : {}),
     extra, ios, android,
-    plugins: [...(config.plugins || []), ['./plugins/with-native-privacy.js', { acceptance }]],
+    plugins: [...(config.plugins || []), ...googlePlugins, ['./plugins/with-native-privacy.js', { acceptance }], ['react-native-audio-api', {
+      iosMicrophonePermission: 'HYDROLAND records a private voice message only when you choose to record. / يسجل هايدرولاند رسالة صوتية خاصة عند اختيارك التسجيل فقط.',
+      iosBackgroundMode: false,
+      androidPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'],
+      androidForegroundService: false,
+      androidFSTypes: [],
+      androidFSStopWithTask: true,
+      enableFFmpeg: false,
+    }]],
   };
 };

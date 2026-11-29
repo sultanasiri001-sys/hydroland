@@ -22,7 +22,7 @@ Object.assign(process.env, {NODE_ENV: 'test', JWT_SECRET: 'synthetic-d05-mobile-
   HYDROLAND_OBJECT_STORAGE_SECRET_ACCESS_KEY: 'synthetic-secret', HYDROLAND_OBJECT_STORAGE_REGION: 'us-east-1'});
 // The real notification workers stay disabled. A test cannot inherit production delivery configuration.
 for (const key of Object.keys(process.env)) if (/^HYDROLAND_CUSTOMER_(?:CHANNEL|NOTICE|PHONE)/.test(key)) delete process.env[key];
-delete process.env.RESEND_API_KEY; delete process.env.EXPO_ACCESS_TOKEN;
+delete process.env.D12_OWNER_EMAIL; delete process.env.RESEND_API_KEY; delete process.env.EXPO_ACCESS_TOKEN; delete process.env.GOOGLE_CLIENT_ID;
 const {NestFactory} = require('@nestjs/core');
 const {AppModule} = require(path.join(root, 'api/dist/app.module.js'));
 const {DatabaseService} = require(path.join(root, 'api/dist/database/database.service.js'));
@@ -41,6 +41,9 @@ function mobile(relative) {
   return module.exports;
 }
 const {createProductClient} = mobile('product-client.ts');
+const {createProfessionalClient} = mobile('product-professional-client.ts');
+const {createIdentityClient} = mobile('product-identity-client.ts');
+const {createFinanceOperationsClient} = mobile('product-finance-operations-client.ts');
 const nativeFetch = globalThis.fetch, objects = new Map(), invoices = new Map(), providerCalls = [];
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input));
@@ -89,7 +92,7 @@ async function account(label) {
   const row = await db.account.create({data: {personId: person.id, email: 'd05-' + label.toLowerCase() + '@example.test', status: 'ACTIVE', emailVerifiedAt: new Date(), passwordHash: salt + ':' + scryptSync(password, salt, 64).toString('hex')}});
   const session = await http('/auth/login', {method: 'POST', body: JSON.stringify({email: row.email, password})});
   assert(session.accessToken && session.refreshToken);
-  return {...row, person, session, api: createProductClient((pathname, init) => http(pathname, init, session.accessToken), http,
+  return {...row, person, session, finance: createFinanceOperationsClient((pathname, init) => http(pathname, init, session.accessToken), (pathname, signal) => http(pathname, {signal}, session.accessToken, true)), identity: createIdentityClient((pathname, init) => http(pathname, init, session.accessToken)), professional: createProfessionalClient((pathname, init) => http(pathname, init, session.accessToken)), api: createProductClient((pathname, init) => http(pathname, init, session.accessToken), http,
     (pathname, signal) => http(pathname, {signal}, session.accessToken, true))};
 }
 const paid = id => {const invoice = invoices.get(id); assert(invoice); invoice.status = 'paid'; invoice.payments = [{id: randomUUID(), status: 'paid', amount: invoice.amount, currency: invoice.currency}];};
@@ -139,6 +142,94 @@ try {
     assert.equal((await db.credential.findUniqueOrThrow({where: {id: credential.id}})).verificationStatus, 'PENDING');
     await rejectStatus(owner.api.pendingCredentials(), 403);
     await rejectStatus(owner.api.reviewCredential(credential.id, {decision: 'APPROVE', reviewerId: centerOwner.id}), 403);
+  });
+  await group('professional profile: own original evidence, explicit unlink and foreign credential rejection', async () => {
+    await owner.api.updateProfile({nationalLicenseCredentialId: credential.id, qualificationCredentialId: credential.id, eligibilityEvidenceReference: 'Synthetic source reference only'});
+    const profile = await owner.api.me(); assert.equal(profile.person.professional.nationalLicenseCredentialId, credential.id);
+    assert.equal(profile.person.professional.qualificationCredentialId, credential.id);
+    await rejectStatus(other.api.updateProfile({nationalLicenseCredentialId: credential.id}), 400);
+    assert.equal((await other.api.me()).person.professional, null);
+    await owner.api.updateProfile({nationalLicenseCredentialId: null, eligibilityEvidenceReference: null});
+    const updated = (await owner.api.me()).person.professional;
+    assert.equal(updated.nationalLicenseCredentialId, null); assert.equal(updated.qualificationCredentialId, credential.id);
+    assert.equal((await db.credential.findUniqueOrThrow({where: {id: credential.id}})).verificationStatus, 'PENDING');
+  });
+  await group('dive log: original authenticated owner, draft creation, bounds and personal list isolation', async () => {
+    const body = {siteName: 'Synthetic native dive only', diveDate: '2026-11-28', maxDepthM: 12.5, durationMin: 35, buddyName: 'Synthetic buddy', notes: 'No actual diving event'};
+    const log = await owner.professional.createDiveLog(body); assert.equal(log.accountId, owner.id); assert.equal(log.status, 'DRAFT'); assert.equal(log.verifiedAt, null);
+    assert((await owner.professional.diveLogs()).some(row => row.id === log.id));
+    assert.equal((await other.professional.diveLogs()).some(row => row.id === log.id), false);
+    await rejectStatus(owner.professional.createDiveLog({...body, maxDepthM: 151}), 400);
+    await rejectStatus(owner.professional.createDiveLog({...body, durationMin: 0}), 400);
+    await rejectStatus(owner.professional.pendingDiveLogs(), 403);
+    await rejectStatus(owner.professional.reviewDiveLog(log.id, 'VERIFIED', ''), 403);
+  });
+  await group('dive review: distinct authorized reviewer, self-review rejection, audit and revoked scope', async () => {
+    const reviewer = await account('DiveReviewer');
+    await db.roleAssignment.create({data: {accountId: reviewer.id, role: 'REVIEWER', status: 'ACTIVE'}});
+    const own = await reviewer.professional.createDiveLog({siteName: 'Synthetic reviewer-owned dive', diveDate: '2026-11-28', maxDepthM: 8, durationMin: 20});
+    await rejectStatus(reviewer.professional.reviewDiveLog(own.id, 'VERIFIED', ''), 400);
+    const pending = (await reviewer.professional.pendingDiveLogs()).find(row => row.accountId === owner.id); assert(pending);
+    await rejectStatus(reviewer.professional.reviewDiveLog(pending.id, 'REJECTED', ''), 400);
+    const result = await reviewer.professional.reviewDiveLog(pending.id, 'REJECTED', 'Synthetic source discrepancy'); assert.equal(result.status, 'REJECTED');
+    assert.equal(result.verifiedAt, null); assert.match(result.notes, /REVIEW:Synthetic source discrepancy/);
+    await rejectStatus(reviewer.professional.reviewDiveLog(pending.id, 'VERIFIED', ''), 409);
+    const audits = await db.auditEvent.findMany({where: {resource: 'DiveLog', resourceId: pending.id, action: 'DIVE_LOG_REVIEWED'}});
+    assert.equal(audits.length, 1); assert.equal(audits[0].actorId, reviewer.personId); assert.equal(audits[0].metadata.reviewerAccountId, reviewer.id);
+    await db.roleAssignment.update({where: {accountId_role: {accountId: reviewer.id, role: 'REVIEWER'}}, data: {status: 'SUSPENDED'}});
+    await rejectStatus(reviewer.professional.pendingDiveLogs(), 403);
+    await rejectStatus(reviewer.professional.reviewDiveLog(own.id, 'VERIFIED', ''), 403);
+  });
+  await group('identity: self-service role requests remain pending, scoped and limited to supported roles', async () => {
+    const applicant = await account('NativeIdentity');
+    const request = await applicant.identity.requestActivation('STAFF'); assert.equal(request.status, 'SUBMITTED');
+    assert.equal((await applicant.api.me()).roleAssignments.find(row => row.role === 'STAFF').status, 'PENDING_REVIEW');
+    assert((await applicant.identity.activationRequests()).some(row => row.id === request.id));
+    assert.equal((await other.identity.activationRequests()).some(row => row.id === request.id), false);
+    await rejectStatus(applicant.identity.requestActivation('STAFF'), 409);
+    await rejectStatus(applicant.identity.requestActivation('ADMIN'), 400);
+    await rejectStatus(other.identity.resubmitActivation(request.id), 404);
+    await rejectStatus(applicant.identity.activationQueue(), 403);
+    await rejectStatus(applicant.identity.decideActivation(request.id, 'APPROVED', ''), 403);
+  });
+  await group('identity: independent activation review, information request, resubmission and current role revocation', async () => {
+    const applicant = await account('NativeRoleApplicant'), reviewer = await account('NativeRoleReviewer');
+    await db.roleAssignment.create({data: {accountId: reviewer.id, role: 'REVIEWER', status: 'ACTIVE'}});
+    const request = await applicant.identity.requestActivation('INSTRUCTOR');
+    assert((await reviewer.identity.activationQueue()).some(row => row.id === request.id));
+    await rejectStatus(reviewer.identity.decideActivation(request.id, 'MORE_INFORMATION_REQUIRED', 'no'), 400);
+    assert.equal((await reviewer.identity.decideActivation(request.id, 'MORE_INFORMATION_REQUIRED', 'Synthetic source must be updated')).status, 'MORE_INFORMATION_REQUIRED');
+    assert.equal((await applicant.identity.resubmitActivation(request.id)).status, 'RESUBMITTED');
+    assert.equal((await reviewer.identity.decideActivation(request.id, 'APPROVED', 'Synthetic isolated acceptance only')).status, 'APPROVED');
+    assert.equal((await applicant.api.me()).roleAssignments.find(row => row.role === 'INSTRUCTOR').status, 'ACTIVE');
+    assert.equal((await applicant.identity.activationRequests()).find(row => row.id === request.id).decisions.length, 2);
+    const own = await reviewer.identity.requestActivation('STAFF'); await rejectStatus(reviewer.identity.decideActivation(own.id, 'APPROVED', ''), 404);
+    await db.roleAssignment.update({where: {accountId_role: {accountId: reviewer.id, role: 'REVIEWER'}}, data: {status: 'SUSPENDED'}});
+    await rejectStatus(reviewer.identity.activationQueue(), 403); await rejectStatus(reviewer.identity.decideActivation(own.id, 'APPROVED', ''), 403);
+  });
+  await group('identity: verified admin search/cursor, exact revision, status audit and session invalidation', async () => {
+    const admin = await account('NativeAccountAdmin'), target = await account('NativeManagedTarget');
+    await db.roleAssignment.create({data: {accountId: admin.id, role: 'ADMIN', status: 'ACTIVE'}});
+    const found = await admin.identity.accounts('NativeManagedTarget'); assert.equal(found.items.length, 1); const record = found.items[0]; assert.equal(record.id, target.id);
+    assert.equal('passwordHash' in record, false); assert.equal('sessions' in record, false);
+    const all = await admin.identity.accounts(); assert(all.items.length > 1);
+    const after = await admin.identity.accounts('', all.items[0].id); assert.equal(after.items.some(row => row.id === all.items[0].id), false);
+    await rejectStatus(other.identity.accounts(), 403);
+    await rejectStatus(admin.identity.setAccountStatus(target.id, 'SUSPENDED', 'Synthetic decision', '2000-01-01T00:00:00Z'), 409);
+    await rejectStatus(admin.identity.setAccountStatus(target.id, 'SUSPENDED', 'no', record.updatedAt), 400);
+    const suspended = await admin.identity.setAccountStatus(target.id, 'SUSPENDED', 'Synthetic authorized suspension', record.updatedAt);
+    assert.equal(suspended.status, 'SUSPENDED'); assert.equal(suspended.sessionsRevoked, true); assert(suspended.nativeAuditId); assert(suspended.revokedSessionCount >= 1);
+    await rejectStatus(target.api.me(), 401);
+    const restored = await admin.identity.setAccountStatus(target.id, 'ACTIVE', 'Synthetic authorized reactivation', suspended.updatedAt);
+    assert.equal(restored.status, 'ACTIVE'); assert.equal(restored.sessionsRevoked, true); await rejectStatus(target.api.me(), 401);
+    const self = (await admin.identity.accounts('NativeAccountAdmin')).items.find(row => row.id === admin.id); assert(self);
+    await rejectStatus(admin.identity.setAccountStatus(admin.id, 'SUSPENDED', 'Synthetic self suspension', self.updatedAt), 400);
+    await db.roleAssignment.update({where: {accountId_role: {accountId: admin.id, role: 'ADMIN'}}, data: {status: 'SUSPENDED'}});
+    await rejectStatus(admin.identity.accounts(), 403);
+  });
+  await group('Google entry remains unavailable without provider configuration and never grants an unverified identity', async () => {
+    assert.deepEqual(await http('/auth/google/config'), {enabled: false, clientId: null});
+    await rejectStatus(http('/auth/google', {method: 'POST', body: JSON.stringify({credential: 'synthetic-unverified-google-token-'.repeat(8)})}), 503);
   });
   await group('trip and booking: catalog, original snapshot, duplicate and capacity guards', async () => {
     const catalog = await owner.api.trips(); assert(catalog.some(row => row.id === trip.id));
@@ -218,6 +309,24 @@ try {
     assert.equal((await owner.api.wallet()).balanceMinor, 0); assert.equal((await owner.api.walletEntries()).length, 0);
     const exported = JSON.stringify(await owner.api.exportRecords('PAYMENTS')); assert(exported.includes(payment.id)); assert(!exported.includes(other.email));
   });
+  await group('finance operations: existing center scope denies unassigned reads, transfer evidence and allocation mutations', async () => {
+    const unit = await db.orgUnit.create({data: {organizationId: center.id, type: 'CENTER', code: 'NATIVE-FINANCE', nameAr: 'Synthetic finance center'}});
+    assert.deepEqual(await owner.finance.centers(false), {owner: false, centers: []});
+    const before = providerCalls.length;
+    for (const request of [() => owner.finance.catalog(unit.id), () => owner.finance.transfers(unit.id, 'service'), () => owner.finance.transfers(unit.id, 'commerce'), () => owner.finance.payees(unit.id), () => owner.finance.trip(unit.id, center.id, booking.id, false), () => owner.finance.trip(unit.id, center.id, booking.id, true)]) await rejectStatus(request(), 403);
+    await rejectStatus(owner.finance.allocate(unit.id, 'STORE_ORDER', randomUUID(), {financeAccountId: randomUUID(), commissionAmountMinor: 0, otherDeductionsMinor: 0, expectedEvidenceHash: 'a'.repeat(64)}), 403);
+    await rejectStatus(owner.finance.submitTransfer(unit.id, 'service', {requestId: randomUUID(), financeEntryId: randomUUID(), bankName: 'Synthetic bank', bankReference: 'Synthetic reference', amountMinor: 100, currency: 'SAR', transferredAt: '2026-01-02T12:00:00+03:00', documentBase64: pdf.toString('base64')}), 403);
+    assert.equal(providerCalls.length, before);
+  });
+  await group('finance operations: approved refund ledger entry cannot execute without independently verified financial mandates', async () => {
+    const ledger = await db.financeAccount.create({data: {organizationId: center.id, name: 'Synthetic refund ledger'}}), approvedAt = new Date();
+    const entry = await db.financeEntry.create({data: {organizationId: center.id, financeAccountId: ledger.id, type: 'REFUND', status: 'APPROVED', amountMinor: 100, currency: 'SAR', referenceType: 'PAYMENT_REFUND', referenceId: payment.id, description: 'Synthetic approved input; missing financial mandates', requestedByAccountId: other.id, approvedByAccountId: centerOwner.id, approvedAt, approvals: {create: {status: 'APPROVED', requestedByAccountId: other.id, decidedByAccountId: centerOwner.id, decidedAt: approvedAt}}}});
+    const request = await db.auditEvent.findFirstOrThrow({where: {resource: 'Payment', resourceId: payment.id, action: 'PAYMENT_REFUND_REQUESTED'}}), before = providerCalls.length;
+    await rejectStatus(owner.finance.executeRefund('TRIP', payment.id, request.id, entry.id, 'native-finance-test:' + entry.id), 403);
+    await rejectStatus(owner.finance.grant({accountId: other.id, organizationId: center.id, operation: 'EXECUTE_REFUND', currency: 'SAR', limitMinor: 100, validFrom: new Date(Date.now() - 60000).toISOString(), validUntil: new Date(Date.now() + 86400000).toISOString()}), 403);
+    assert.equal(providerCalls.length, before); assert.equal(await db.commerceRefundOperation.count({where: {financeEntryId: entry.id}}), 0);
+    assert.equal((await db.financeEntry.findUniqueOrThrow({where: {id: entry.id}})).status, 'APPROVED'); assert.equal((await db.payment.findUniqueOrThrow({where: {id: payment.id}})).refundedAmountMinor, 0);
+  });
   await group('notifications: private inbox and read marking cannot mutate another account', async () => {
     const mine = await db.notification.create({data: {accountId: owner.id, type: 'BOOKING_CONFIRMED', payload: {title: 'Synthetic notification', bookingId: booking.id}}});
     const foreign = await db.notification.create({data: {accountId: other.id, type: 'TEST', payload: {title: 'Foreign notification'}}});
@@ -241,9 +350,9 @@ try {
     assert.equal((await db.payment.findUniqueOrThrow({where: {id: payment.id}})).status, 'CAPTURED');
     assert.equal((await db.payment.findUniqueOrThrow({where: {id: payment.id}})).refundedAmountMinor, 0);
   });
-  await group('seven private journey entry points reject a revoked native session', async () => {
+  await group('private journey entry points and professional/dive records reject a revoked native session', async () => {
     await http('/auth/logout', {method: 'POST', body: JSON.stringify({refreshToken: owner.session.refreshToken})}, owner.session.accessToken);
-    for (const request of [() => owner.api.me(), () => owner.api.credentials(), () => owner.api.bookings(), () => owner.api.enrollments(), () => owner.api.payments(), () => owner.api.wallet(), () => owner.api.notifications()]) await rejectStatus(request(), 401);
+    for (const request of [() => owner.api.me(), () => owner.api.credentials(), () => owner.api.bookings(), () => owner.api.enrollments(), () => owner.api.payments(), () => owner.api.wallet(), () => owner.api.notifications(), () => owner.professional.diveLogs(), () => owner.professional.pendingDiveLogs(), () => owner.identity.activationRequests(), () => owner.identity.activationQueue(), () => owner.identity.accounts(), () => owner.finance.centers(false)]) await rejectStatus(request(), 401);
   });
   console.log(`PASS ${passed} mobile product API/PostgreSQL contract groups; providers intercepted, no real approval/payment/device acceptance.`);
 } finally {if (app) await app.close(); globalThis.fetch = nativeFetch;}

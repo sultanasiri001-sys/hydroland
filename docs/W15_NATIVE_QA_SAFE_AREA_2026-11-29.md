@@ -24,10 +24,27 @@ it does not simulate or certify device geometry.
   lockfile's mobile dependencies were installed. This is a source/type check,
   not a native layout measurement.
 
-The existing `Mobile validation` workflow builds the source, runs the native
-capability check on Android/iOS virtual devices and retains
-`native-capabilities.png`. Its matching post-change iOS image must be inspected
-before the visual part of W15 is marked accepted. A physical iPhone/Android
-check and human visual acceptance remain separate Q01 requirements. No physical
-device, production signature, store approval or before/after native screenshot
-is claimed by the local checks above.
+## Matching iOS simulator evidence reviewed
+
+The post-change image was downloaded from [Mobile validation run 46238372456](https://github.com/sultanasiri001-sys/hydroland/actions/runs/46238372456),
+artifact `15301053741` (`native-ios-acceptance-evidence`), and inspected on
+2026-11-29. Its archive SHA-256 matches GitHub's artifact digest:
+`451c449f7d0ae3af149e310a054fe16f1f16f2cd80dc8d9c300f96820f975455`.
+The recorded source is commit `eefa262a54d51c145361d10110a075a4b52cd847`,
+tree `97a47393a3561562bd1ecc67223d638f344b22a4`.
+
+On the **iPhone 17 Pro / iOS 26.4 simulator**, the full two-line title sits below
+the status bar. The run button and **PASS** result are visible, with no observed
+title/status-bar or horizontal-edge overlap. The workflow reports
+`nativeUiTestsPassed: 2` (both native flows). This resolves the reported W15 title overlap for
+this matching simulator build.
+
+![Matching iOS capability screenshot](evidence/w15-2026-11-29/ios-native-capabilities.png)
+
+The retained [review manifest](evidence/w15-2026-11-29/visual-review.json) binds
+the screenshot to the artifact and source. Screenshot SHA-256 is
+`745becd003bae660913165f0e68ecf8c119f6051181aa26ee88bf779c3eedb83`.
+
+A physical iPhone/Android check and human device acceptance remain separate
+Q01 requirements. No physical device, production signature, store approval,
+large-text native run or before-change screenshot is claimed by this evidence.

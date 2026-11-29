@@ -7,7 +7,7 @@ const base = require('../app.json').expo;
 const keys = [
   'HYDROLAND_BUILD_PROFILE', 'HYDROLAND_IOS_BUNDLE_ID', 'HYDROLAND_ANDROID_PACKAGE',
   'HYDROLAND_BUILD_NUMBER', 'HYDROLAND_EXPO_PROJECT_ID', 'EXPO_PUBLIC_API_BASE_URL',
-  'HYDROLAND_ANDROID_GOOGLE_SERVICES_FILE',
+  'HYDROLAND_ANDROID_GOOGLE_SERVICES_FILE', 'HYDROLAND_GOOGLE_IOS_CLIENT_ID',
 ];
 function run(values = {}) {
   const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
@@ -74,4 +74,14 @@ test('malformed identifiers, profiles, versions and project IDs fail before preb
   for (const value of ['0', '-1', '1.2', '2100000001', 'NaN', '']) assert.throws(() => run({ ...qa, HYDROLAND_BUILD_NUMBER: value }));
   assert.throws(() => run({ HYDROLAND_BUILD_PROFILE: 'release-ish' }), /Unknown/);
   assert.throws(() => run({ HYDROLAND_EXPO_PROJECT_ID: 'not-a-project' }), /UUID/);
+});
+test('Google native callback derives only from an explicitly configured public iOS client and stays out of QA', () => {
+  const client = '1234567890-native_fixture.apps.googleusercontent.com';
+  const app = run({...production, HYDROLAND_GOOGLE_IOS_CLIENT_ID: client});
+  assert.equal(app.extra.googleIosClientId, client);
+  assert.deepEqual(app.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === '@react-native-google-signin/google-signin'), ['@react-native-google-signin/google-signin', {iosUrlScheme: 'com.googleusercontent.apps.1234567890-native_fixture'}]);
+  assert.equal(run(production).extra.googleIosClientId, undefined);
+  assert.equal(run(production).plugins.some(plugin => Array.isArray(plugin) && plugin[0] === '@react-native-google-signin/google-signin'), false);
+  assert.throws(() => run({...qa, HYDROLAND_GOOGLE_IOS_CLIENT_ID: client}), /must not configure/);
+  for (const invalid of ['https://example.test', '123.apps.googleusercontent.com', '123-x.apps.googleusercontent.com/path', '123-x.apps.googleusercontent.com?token=x']) assert.throws(() => run({...production, HYDROLAND_GOOGLE_IOS_CLIENT_ID: invalid}), /Invalid Google/);
 });

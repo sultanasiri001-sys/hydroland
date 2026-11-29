@@ -9,6 +9,8 @@ import {date, object, rows, Row, text} from '../src/product-model';
 import {sharePrivateJson} from '../src/product-native-files';
 import {Facts, FormField, RecordForm, State} from '../src/product-record-ui';
 import {Button, Card, Choices, Field, Notice, Paragraph, Resource, Screen, SignIn, Toggle} from '../src/product-ui';
+import {DiveLogs, ProfessionalProfile} from '../src/product-professional-profile';
+import {AccountRoles} from '../src/product-identity';
 
 const profileFields: FormField[] = [
   {key: 'firstName', ar: 'الاسم الأول', en: 'First name', maxLength: 80, required: true}, {key: 'lastName', ar: 'اسم العائلة', en: 'Last name', maxLength: 80}, {key: 'phone', ar: 'الهاتف', en: 'Phone', maxLength: 40, keyboard: 'phone-pad'},
@@ -30,9 +32,9 @@ export default function Account() {
 function AccountContent() {
   const {profile, t, refreshProfile} = useProduct();
   const [tab, setTab] = useState('PROFILE');
-  return <><Choices testID="account-tab" label={t('أقسام الحساب', 'Account sections')} value={tab} onChange={setTab} options={[{value: 'PROFILE', label: t('الملف', 'Profile')}, {value: 'DIVER', label: t('الغواص والمعدات', 'Diver and equipment')}, {value: 'SECURITY', label: t('أمان الدخول', 'Security')}, {value: 'PRIVACY', label: t('بياناتي وخصوصيتي', 'Data and privacy')}]}/>
+  return <><Choices testID="account-tab" label={t('أقسام الحساب', 'Account sections')} value={tab} onChange={setTab} options={[{value: 'PROFILE', label: t('الملف', 'Profile')}, {value: 'PROFESSIONAL', label: t('المهنة والأدلة', 'Professional evidence')}, {value: 'DIVE_LOG', label: t('سجل الغوص', 'Dive log')}, {value: 'ROLES', label: t('الأدوار والحسابات', 'Roles and accounts')}, {value: 'DIVER', label: t('الغواص والمعدات', 'Diver and equipment')}, {value: 'SECURITY', label: t('أمان الدخول', 'Security')}, {value: 'PRIVACY', label: t('بياناتي وخصوصيتي', 'Data and privacy')}]}/>
     {tab === 'PROFILE' && profile ? <><Paragraph>{profile.email}</Paragraph><RecordForm title={t('الملف الشخصي والمهني', 'Personal and professional profile')} testID="profile" initial={{...profile.person, ...object(profile.person.professional)}} fields={profileFields} save={productApi.updateProfile} onSaved={() => void refreshProfile()}/><Membership/></> : null}
-    {tab === 'DIVER' ? <Diver/> : null}{tab === 'SECURITY' ? <Security/> : null}{tab === 'PRIVACY' ? <Privacy/> : null}
+    {tab === 'PROFESSIONAL' ? <ProfessionalProfile/> : null}{tab === 'DIVE_LOG' ? <DiveLogs/> : null}{tab === 'ROLES' ? <AccountRoles/> : null}{tab === 'DIVER' ? <Diver/> : null}{tab === 'SECURITY' ? <Security/> : null}{tab === 'PRIVACY' ? <Privacy/> : null}
     <Button testID="account-logout" kind="danger" label={t('تسجيل الخروج من هذا الجهاز', 'Sign out of this device')} onPress={() => void logout().finally(() => router.replace('/'))}/>
   </>;
 }

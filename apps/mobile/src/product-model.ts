@@ -14,6 +14,14 @@ export const destinations = [
   {path: '/bookings', key: 'bookings', ar: 'حجوزاتي', en: 'Bookings', hintAr: 'المشاركون والشروط والدفع والإلغاء', hintEn: 'Participants, terms, checkout and cancellation'},
   {path: '/training', key: 'training', ar: 'التدريب', en: 'Training', hintAr: 'الدورات والتقدم والجلسات والشهادات', hintEn: 'Courses, progress, sessions and certificates'},
   {path: '/finance', key: 'finance', ar: 'المالية', en: 'Finance', hintAr: 'الدفعات والفواتير وطلبات الاسترداد', hintEn: 'Payments, invoices and refund requests'},
+  {path: '/store', key: 'store', ar: 'المتجر والخدمات', en: 'Store and services', hintAr: 'السلة والطلبات والمعدات والمرتجعات والولاء', hintEn: 'Cart, orders, equipment, returns and rewards'},
+  {path: '/community', key: 'community', ar: 'المجتمع', en: 'Community', hintAr: 'المنشورات والفعاليات والمشاركة والتطوع', hintEn: 'Posts, events, participation and volunteering'},
+  {path: '/messages', key: 'messages', ar: 'الرسائل الخاصة', en: 'Private messages', hintAr: 'المحادثات النصية والصوتية وبلاغات المحتوى', hintEn: 'Text and voice conversations and content reports'},
+  {path: '/organization', key: 'organization', ar: 'الجهات والحجوزات الجماعية', en: 'Organizations and group bookings', hintAr: 'دعواتك ومشاركو الجهة ومدفوعاتها ومشترياتها', hintEn: 'Invitations, organization participants, payments and procurement'},
+  {path: '/center', key: 'center', ar: 'تشغيل المركز والرحلات', en: 'Center and trip operations', hintAr: 'الرحلة والفريق والسلامة والحضور والعودة', hintEn: 'Trips, team, safety, attendance and return accountability'},
+  {path: '/center-training', key: 'center-training', ar: 'إدارة التدريب', en: 'Training management', hintAr: 'المناهج والجلسات والتقييم والمراجعة المستقلة', hintEn: 'Standards, sessions, assessment and independent review'},
+  {path: '/participation', key: 'participation', ar: 'المشاركة والموافقات', en: 'Participation and consent', hintAr: 'ملف المشارك ومصادر الأهلية والموافقة والسحب', hintEn: 'Participant records, eligibility evidence, consent and withdrawal'},
+  {path: '/center-finance', key: 'center-finance', ar: 'مالية المركز', en: 'Center finance', hintAr: 'الوردية والذمم والتسويات وإقفال الفترات', hintEn: 'Shifts, receivables, settlements and period close'},
   {path: '/notifications', key: 'notifications', ar: 'الإشعارات', en: 'Notifications', hintAr: 'صندوق الوارد وخيارات التواصل', hintEn: 'Inbox and delivery preferences'},
 ] as const;
 export function object(value: unknown): Row {

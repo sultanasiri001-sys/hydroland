@@ -1,0 +1,51 @@
+import {useState} from 'react';
+import * as Crypto from 'expo-crypto';
+import {centerOperationsApi} from './product-center-operations-client';
+import {CommandNotice, useCenterCommand} from './product-center-command';
+import {useProduct} from './product-context';
+import {useProductResource} from './product-hooks';
+import {date, money, object, Row, rows, text} from './product-model';
+import {Facts, PolicyNotice, State} from './product-record-ui';
+import {Button, Card, Choices, Field, Paragraph, Resource, Toggle} from './product-ui';
+
+export function CenterPage({value, onChange, row, prefix}: {value: number; onChange: (page: number) => void; row: unknown; prefix: string}) {
+  const {t} = useProduct(), total = Number(object(row).totalPages);
+  return <>{value > 1 ? <Button testID={prefix + '-previous'} kind="quiet" label={t('السابق', 'Previous')} onPress={() => onChange(value - 1)}/> : null}{value < total ? <Button testID={prefix + '-next'} label={t('التالي', 'Next')} onPress={() => onChange(value + 1)}/> : null}</>;
+}
+export function CenterBookings() {
+  const {t, locale} = useProduct(), [page, setPage] = useState(1), [query, setQuery] = useState(''), [q, setQ] = useState(''), [status, setStatus] = useState('ALL'), [selected, setSelected] = useState(''), data = useProductResource(signal => centerOperationsApi.bookings({page, q, status}, signal), [page, q, status]);
+  return <><Field testID="center-bookings-search" label={t('اسم العميل أو عنوان الرحلة', 'Customer name or trip title')} value={query} onChange={setQuery} maxLength={120}/><Button testID="center-bookings-search-save" label={t('بحث', 'Search')} onPress={() => {setQ(query.trim()); setPage(1); setSelected('');}}/>
+    <Choices testID="center-bookings-status" label={t('حالة الحجز', 'Booking status')} value={status} options={[['ALL', 'الكل', 'All'], ['PENDING', 'معلق', 'Pending'], ['CONFIRMED', 'مؤكد', 'Confirmed'], ['CANCELLED', 'ملغى', 'Cancelled']].map(([value, ar, en]) => ({value: value!, label: t(ar!, en!)}))} onChange={value => {setStatus(value); setPage(1); setSelected('');}}/>
+    <Button testID="center-bookings-refresh" kind="quiet" label={t('تحديث الحجوزات', 'Refresh bookings')} onPress={() => void data.refresh()}/><Resource {...data} retry={() => void data.refresh()}>{selected ? <><Button testID="center-bookings-all" kind="quiet" label={t('قائمة الحجوزات', 'Booking list')} onPress={() => setSelected('')}/><CenterBookingDetail bookingId={selected}/></> : <>
+      {rows(data.data).map(row => <Card key={text(row.id)} testID={'center-booking-' + text(row.id)} title={text(row.customerName)}><Paragraph>{text(object(row.trip).title)}</Paragraph><State value={row.status}/><Facts items={[[t('المقاعد', 'Seats'), row.seats], [t('المغادرة', 'Departure'), date(object(row.trip).startsAt, locale)]]}/><Button testID={'center-booking-open-' + text(row.id)} label={t('مراجعة الحجز', 'Review booking')} onPress={() => setSelected(text(row.id))}/></Card>)}<CenterPage value={page} onChange={setPage} row={data.data} prefix="center-bookings"/>
+    </>}</Resource></>;
+}
+export function CenterBookingDetail({bookingId}: {bookingId: string}) {
+  const data = useProductResource(signal => centerOperationsApi.booking(bookingId, signal), [bookingId]);
+  return <Resource {...data} retry={() => void data.refresh()}>{data.data ? <BookingReview key={text(data.data.stateToken)} row={data.data} refresh={() => void data.refresh()}/> : null}</Resource>;
+}
+function BookingReview({row, refresh}: {row: Row; refresh: () => void}) {
+  const {t, locale} = useProduct(), command = useCenterCommand(refresh), booking = object(row.booking), [reason, setReason] = useState(''), [action, setAction] = useState(''), [confirmed, setConfirmed] = useState(false), [financial, setFinancial] = useState(false), [policy, setPolicy] = useState(false), [requestId] = useState(() => Crypto.randomUUID());
+  const available = Array.isArray(row.actions) ? row.actions : [], options = [['CONFIRM', 'تأكيد الحجز', 'Confirm booking'], ['CANCEL', 'إلغاء الحجز', 'Cancel booking']].filter(([key]) => available.includes(key)).map(([value, ar, en]) => ({value: value!, label: t(ar!, en!)}));
+  return <Card testID="center-booking-detail" title={text(booking.customerName)}><Paragraph>{text(object(booking.trip).title)}</Paragraph><State value={booking.status}/><Facts items={[[t('المقاعد المطلوبة', 'Requested seats'), booking.seats], [t('المتبقي', 'Remaining seats'), row.remainingSeats], [t('قرار السلامة', 'Safety decision'), row.safetyDecision], [t('المبلغ المطلوب', 'Required amount'), money(row.requiredAmountMinor, 'SAR', locale)]]}/>
+    {Array.isArray(row.blockers) ? row.blockers.map((blocker, index) => <Paragraph key={index}>{text(blocker)}</Paragraph>) : null}<PolicyNotice value={row.policyReview}/>
+    {rows(row.financial).map((payment, i) => <Paragraph key={i}>{text(payment.status)} · {money(payment.amountMinor, payment.currency, locale)}</Paragraph>)}
+    {rows(row.participants).map(participant => <Card key={text(participant.id)} title={text(participant.fullName)}><State value={participant.eligibilityStatus}/><Facts items={[[t('المؤهل المصرح به', 'Declared credential'), participant.certificationTitle]]}/></Card>)}
+    {options.length ? <><Choices testID="center-booking-action" label={t('الإجراء المتاح', 'Available action')} value={action} options={options} onChange={value => {if (!command.disabled) {setAction(value); setConfirmed(false);}}}/><Field testID="center-booking-reason" label={t('سبب الإجراء', 'Action reason')} value={reason} onChange={setReason} multiline maxLength={1000} editable={!command.disabled}/>
+      {action === 'CANCEL' ? <Toggle testID="center-booking-financial" label={t('أفهم أن الاسترداد المالي يحتاج إجراءً مستقلًا', 'I understand a financial refund requires a separate action')} value={financial} onChange={setFinancial} disabled={command.disabled}/> : null}
+      {object(row.policyReview).required === true ? <Toggle testID="center-booking-policy" label={t('راجعت متطلبات السياسة المعروضة', 'I reviewed the displayed policy requirements')} value={policy} onChange={setPolicy} disabled={command.disabled}/> : null}
+      <Toggle testID="center-booking-confirm" label={t('راجعت الحجز ومصادره الحالية وأطلب هذا الإجراء', 'I reviewed the booking and its current sources and request this action')} value={confirmed} onChange={setConfirmed} disabled={command.disabled}/><CommandNotice command={command} refresh={refresh} testID="center-booking"/>
+      <Button testID="center-booking-save" label={t('حفظ إجراء الحجز', 'Save booking action')} disabled={command.disabled || !confirmed || !action || reason.trim().length < 10 || action === 'CANCEL' && !financial || object(row.policyReview).required === true && !policy} onPress={() => void command.run(() => centerOperationsApi.bookingAction(text(booking.id), {action, requestId, expectedState: row.stateToken, reason: reason.trim(), ...(action === 'CANCEL' ? {financialAcknowledged: financial} : {}), ...(object(row.policyReview).required === true ? {policyReviewAcknowledged: policy} : {})}))}/>
+    </> : <Paragraph muted>{t('لا يوجد إجراء متاح للحجز في حالته الحالية.', 'No action is available for this booking in its current state.')}</Paragraph>}
+  </Card>;
+}
+export function CenterCustomers() {
+  const {t, locale} = useProduct(), [page, setPage] = useState(1), [query, setQuery] = useState(''), [q, setQ] = useState(''), [source, setSource] = useState('ALL'), [selected, setSelected] = useState(''), data = useProductResource(signal => centerOperationsApi.customers({page, q, source}, signal), [page, q, source]);
+  return <><Field testID="center-customers-search" label={t('اسم العميل', 'Customer name')} value={query} onChange={setQuery} maxLength={120}/><Button testID="center-customers-search-save" label={t('بحث العملاء', 'Search customers')} onPress={() => {setQ(query.trim()); setPage(1); setSelected('');}}/><Choices testID="center-customers-source" label={t('مصدر السجل', 'Record source')} value={source} options={[{value: 'ALL', label: t('الكل', 'All')}, {value: 'BOOKING', label: t('حجوزات', 'Bookings')}, {value: 'TRAINING', label: t('تدريب', 'Training')}]} onChange={value => {setSource(value); setPage(1); setSelected('');}}/>
+    <Resource {...data} retry={() => void data.refresh()}>{rows(data.data).map(row => <Card key={text(row.customerId)} title={text(row.displayName)}><Facts items={[[t('الحجوزات', 'Bookings'), row.bookingCount], [t('التدريب', 'Training records'), row.trainingCount], [t('آخر نشاط', 'Last activity'), date(row.lastActivityAt, locale)]]}/><Button testID={'center-customer-open-' + text(row.customerId)} kind="quiet" label={t('سجلات العميل في المركز', 'Customer records in this center')} onPress={() => setSelected(text(row.customerId))}/>{selected === row.customerId ? <CustomerDetail customerId={selected}/> : null}</Card>)}<CenterPage value={page} onChange={setPage} row={data.data} prefix="center-customers"/></Resource>
+  </>;
+}
+function CustomerDetail({customerId}: {customerId: string}) {
+  const {t, locale} = useProduct(), [bookingsPage, setBookingsPage] = useState(1), [trainingPage, setTrainingPage] = useState(1), data = useProductResource(signal => centerOperationsApi.customer(customerId, {bookingsPage, trainingPage}, signal), [customerId, bookingsPage, trainingPage]);
+  return <Resource {...data} retry={() => void data.refresh()}>{data.data ? <><Card title={t('حجوزات المركز', 'Center bookings')}>{rows(data.data.bookings).map(row => <Card key={text(row.id)} title={text(object(row.trip).title)}><State value={row.status}/><Facts items={[[t('المقاعد', 'Seats'), row.seats], [t('الموعد', 'Date'), date(object(row.trip).startsAt, locale)]]}/></Card>)}<CenterPage value={bookingsPage} onChange={setBookingsPage} row={data.data.bookings} prefix="center-customer-bookings"/></Card><Card title={t('التدريب في المركز', 'Training at the center')}>{rows(data.data.training).map(row => <Card key={text(row.id)} title={text(row.courseCode)}><State value={row.status}/><Facts items={[[t('التقدم المسجل', 'Recorded progress'), object(row.record).progressPercent], [t('تاريخ الالتحاق', 'Enrolled at'), date(row.enrolledAt, locale)]]}/></Card>)}<CenterPage value={trainingPage} onChange={setTrainingPage} row={data.data.training} prefix="center-customer-training"/></Card></> : null}</Resource>;
+}

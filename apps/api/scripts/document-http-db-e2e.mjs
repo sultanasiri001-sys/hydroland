@@ -1,4 +1,5 @@
 import {checkDocumentTransitionRace} from './document-transition-race-db-checks.mjs';
+import {checkDocumentRevisionPins} from './document-revision-pin-db-checks.mjs';
 import {checkDocumentPdfProfiles} from './document-pdf-profile-http-checks.mjs';
 import { PrismaClient } from '@prisma/client';
 import { createHmac } from 'node:crypto';
@@ -95,6 +96,7 @@ try{
  const docs=await Promise.all(rs.map(x=>x.json())),refs=new Set(docs.map(x=>x.referenceNumber));
  if(refs.size!==docs.length)throw new Error('Concurrent reference numbers not unique');
  await checkDocumentTransitionRace({base,call,creatorToken:token(creator.id),creatorId:creator.id,body:latestBody});
+ await checkDocumentRevisionPins();
  console.log('Document Template Revision validation passed.');
  console.log('Document PDF Rendering validation passed.');
  console.log('Document HTTP/DB E2E validation passed.');

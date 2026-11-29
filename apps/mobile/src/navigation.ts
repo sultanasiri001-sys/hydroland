@@ -1,5 +1,5 @@
 /** Authentication resumes only a native route and its single documented record selector. */
-const destinations: Record<string, string | null> = {'/': null, '/account': null, '/credentials': 'credentialId', '/trips': 'tripId', '/bookings': 'bookingId', '/training': 'enrollmentId', '/finance': 'paymentId', '/notifications': null, '/trip-day': 'tripId'};
+const destinations: Record<string, string | null> = {'/': null, '/account': null, '/credentials': 'credentialId', '/trips': 'tripId', '/bookings': 'bookingId', '/training': 'enrollmentId', '/finance': 'paymentId', '/notifications': null, '/trip-day': 'tripId', '/store': null, '/community': null, '/messages': 'conversationId', '/organization': null, '/center': null, '/center-training': null, '/center-finance': null, '/participation': null};
 export function safeReturnTo(value: unknown): string {
   if (typeof value !== 'string' || value.length > 800 || /[\u0000-\u001f\u007f#]/.test(value)) return '/';
   const [path, query, extra] = value.split('?');

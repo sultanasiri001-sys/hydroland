@@ -186,6 +186,7 @@ export class DocumentPersistenceService {
 
   async revise(accountId:string,id:string,input:{contentHash:string;payload:Record<string,unknown>;sourceBinding?:unknown;expectedDocumentVersion?:number}){
     templateObject(input,['contentHash','payload','sourceBinding','expectedDocumentVersion']);
+    if(input.expectedDocumentVersion!==undefined&&(!Number.isSafeInteger(input.expectedDocumentVersion)||input.expectedDocumentVersion<1))throw new BadRequestException('Expected document version must be a positive safe integer.');
     const d=await this.db.managedDocument.findUnique({where:{id},include:{template:true}});
     if(!d) throw new NotFoundException('Document not found.');
     this.assertGeneric(d.template.code);
@@ -197,8 +198,12 @@ export class DocumentPersistenceService {
     if(input.sourceBinding===undefined&&!Object.hasOwn((d.payload??{}) as object,PLATFORM_SOURCE_KEY))validateDocumentPayload(d.template.fields,input.payload);
     return this.db.serializable(async tx=>{
       await this.authz.assert(accountId,d.organizationId,'REVISE',tx);
+      // A client pin applies to ordinary and source-bound revisions alike. Read
+      // it under the same record lock as the CAS and immutable revision write.
+      await tx.$queryRaw`SELECT "id" FROM "ManagedDocument" WHERE "id"::text=${id} FOR UPDATE`;
       const current=await tx.managedDocument.findUnique({where:{id}});
       if(!current) throw new NotFoundException('Document not found.');
+      if(input.expectedDocumentVersion!==undefined&&current.version!==input.expectedDocumentVersion)throw new ConflictException('Document version changed; reload before revising.');
       if(current.status!=='DRAFT'||current.version!==d.version) throw new BadRequestException('Document changed concurrently; reload before revising.');
       let payload=input.payload;
       if(input.sourceBinding!==undefined){

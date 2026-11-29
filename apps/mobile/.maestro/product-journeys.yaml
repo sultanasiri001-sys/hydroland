@@ -1,5 +1,5 @@
 appId: com.hydroland.acceptance
-name: Seven native product journeys in Arabic and English using isolated synthetic HTTP
+name: Native product journeys and professional records in Arabic and English using isolated synthetic HTTP
 ---
 - launchApp:
     clearState: true
@@ -116,6 +116,49 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     direction: DOWN
     timeout: 20000
 - takeScreenshot: product-ar-account
+- scrollUntilVisible:
+    element:
+      id: account-tab-PROFESSIONAL
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-PROFESSIONAL
+- extendedWaitUntil:
+    visible:
+      id: professional-license-native-credential
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: professional-credential-native-credential
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-professional
+- scrollUntilVisible:
+    element:
+      id: account-tab-DIVE_LOG
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-DIVE_LOG
+- scrollUntilVisible:
+    element:
+      id: dive-log-native-dive
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-dive-log
+- scrollUntilVisible:
+    element:
+      id: account-tab-ROLES
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-ROLES
+- scrollUntilVisible:
+    element:
+      id: activation-request-submit
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-roles
 - scrollUntilVisible:
     element:
       id: account-screen-back
@@ -314,6 +357,49 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     direction: DOWN
     timeout: 20000
 - takeScreenshot: product-en-account
+- scrollUntilVisible:
+    element:
+      id: account-tab-PROFESSIONAL
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-PROFESSIONAL
+- extendedWaitUntil:
+    visible:
+      id: professional-license-native-credential
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: professional-credential-native-credential
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-professional
+- scrollUntilVisible:
+    element:
+      id: account-tab-DIVE_LOG
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-DIVE_LOG
+- scrollUntilVisible:
+    element:
+      id: dive-log-native-dive
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-dive-log
+- scrollUntilVisible:
+    element:
+      id: account-tab-ROLES
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: account-tab-ROLES
+- scrollUntilVisible:
+    element:
+      id: activation-request-submit
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-roles
 - scrollUntilVisible:
     element:
       id: account-screen-back

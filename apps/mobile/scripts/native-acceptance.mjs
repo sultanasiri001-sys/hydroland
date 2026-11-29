@@ -255,7 +255,7 @@ if (operation === 'prepare') {
   walk(result);
   assert(cases.length >= 2, 'Both native capability and product journey flows must run.');
   assert(cases.every(test => !test.failure && !test.error && !test.skipped), 'Native UI test failed or was skipped.');
-  const productScreens = ['ar', 'en'].flatMap(locale => ['account', 'credentials', 'trips', 'bookings', 'training', 'finance', 'notifications'].map(screen => 'product-' + locale + '-' + screen + '.png'));
+  const productScreens = ['ar', 'en'].flatMap(locale => ['account', 'professional', 'dive-log', 'roles', 'credentials', 'trips', 'bookings', 'training', 'finance', 'notifications'].map(screen => 'product-' + locale + '-' + screen + '.png'));
   const screenshots = ['home.png', 'login-validation.png', 'native-capabilities.png', ...productScreens].map(name => {
     const filename = path.join(artifacts, platform, name);
     assert(fs.existsSync(filename) && fs.statSync(filename).size > 1000, 'Missing native screenshot: ' + name);
@@ -269,7 +269,7 @@ if (operation === 'prepare') {
     ...build, installation, screenshots, nativeUiTestsPassed: cases.length,
     tests: cases.map(test => test.$), completedAt: new Date().toISOString(),
     physicalDeviceAcceptance: false, productionSigningVerified: false, storeSubmissionApproved: false,
-    scope: 'native compilation, QA package identity/signature, virtual-device installation, guest UI, seven actual product screens in Arabic/English with isolated synthetic HTTP, real native AES/SecureStore/filesystem capability fixture',
+    scope: 'native compilation, QA package identity/signature, virtual-device installation, guest UI, seven product destinations plus professional evidence, dive-log and role-request views in Arabic/English with isolated synthetic HTTP, real native AES/SecureStore/filesystem capability fixture',
   });
   console.log(JSON.stringify({ platform, commit: build.commit, nativeUiTestsPassed: cases.length, screenshots: screenshots.length, physicalDeviceAcceptance: false }));
 }
