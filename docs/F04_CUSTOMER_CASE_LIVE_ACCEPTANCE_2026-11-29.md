@@ -52,6 +52,12 @@ the same authenticated session and send `reviewToken` from its `review` object.
   that existing step. CI uses the repository's Node 22 target. Local Node 24
   evidence does not replace the final Node 22 release gate.
 
+The focused form-library workflow replays that same grouped API step. Its first
+candidate run exposed missing browser preparation in that separate job. It now
+builds the web application and installs Chromium before the replay. The native
+browser scenario remains mandatory; missing dependencies or browser failures
+are not converted into a skipped or passing result.
+
 The modified private-message review fixture obtains the same fresh review token
 before its existing assignment/resolution actions. Its separate native
 HTTP/PostgreSQL regression passed against a disposable `a15test` database,
