@@ -2,7 +2,7 @@
   // Only authored interface text is localized. Account and business values stay opaque.
   const uiLocale = window.HydrolandI18n?.createScope("center-training", {
   "DIVE CENTER · مركز الغوص": "DIVE CENTER",
-  "التدريب والدورات": "Training and courses",
+  "أكاديمية التدريب": "Training Academy",
   "من عرض الدورة في المتجر إلى تسجيل المتدرب وتكليف المدرب وجدولة الجلسات وتوثيق الحضور.": "From a course listing in the store to trainee enrollment, instructor assignment, session scheduling and attendance recording.",
   "عروض الدورات وصورها": "Course listings and images",
   "أضف عنوان الدورة ومعلوماتها وصورتها، وحدد المقاعد والموعد والسعر ثم انشر العرض في المتجر.": "Add the course title, information and image, set the seats, schedule and price, then publish the listing in the store.",
@@ -38,7 +38,7 @@
  function ensure(){
   if(section?.isConnected)return section;
   const host=document.createElement('section');host.id='hl-center-training';host.className='hl-center-training';
-  uiLocale.setHTML(host, uiLocale.html`<header><small>DIVE CENTER · مركز الغوص</small><h2>التدريب والدورات</h2><p>من عرض الدورة في المتجر إلى تسجيل المتدرب وتكليف المدرب وجدولة الجلسات وتوثيق الحضور.</p></header><div class="hl-center-training-cards"><article><h3>عروض الدورات وصورها</h3><p>أضف عنوان الدورة ومعلوماتها وصورتها، وحدد المقاعد والموعد والسعر ثم انشر العرض في المتجر.</p><button type="button" data-center-training-route="offers">إدارة عروض الدورات</button></article><article><h3>التسجيلات والتكليفات والجلسات</h3><p>اختر تسجيل المتدرب لإسناد المدرب المؤهل، وإضافة الجلسات وتعديل مواعيدها وتوثيق الحضور. فتح الحضور وإتمام الجلسات يتبعان الحالة والصلاحيات.</p><button type="button" data-center-training-route="assignments">إدارة التسجيلات والجلسات</button></article><article><h3>محترفو المركز</h3><p>راجع المدربين النشطين المرتبطين بالمركز وتكليفاتهم قبل إسناد الدورة أو الجلسة.</p><button type="button" data-center-training-route="professionals">عرض محترفي المركز</button></article></div><p role="status" data-center-training-feedback></p>`);
+  uiLocale.setHTML(host, uiLocale.html`<header><small>DIVE CENTER · مركز الغوص</small><h2>أكاديمية التدريب</h2><p>من عرض الدورة في المتجر إلى تسجيل المتدرب وتكليف المدرب وجدولة الجلسات وتوثيق الحضور.</p></header><div class="hl-center-training-cards"><article><h3>عروض الدورات وصورها</h3><p>أضف عنوان الدورة ومعلوماتها وصورتها، وحدد المقاعد والموعد والسعر ثم انشر العرض في المتجر.</p><button type="button" data-center-training-route="offers">إدارة عروض الدورات</button></article><article><h3>التسجيلات والتكليفات والجلسات</h3><p>اختر تسجيل المتدرب لإسناد المدرب المؤهل، وإضافة الجلسات وتعديل مواعيدها وتوثيق الحضور. فتح الحضور وإتمام الجلسات يتبعان الحالة والصلاحيات.</p><button type="button" data-center-training-route="assignments">إدارة التسجيلات والجلسات</button></article><article><h3>محترفو المركز</h3><p>راجع المدربين النشطين المرتبطين بالمركز وتكليفاتهم قبل إسناد الدورة أو الجلسة.</p><button type="button" data-center-training-route="professionals">عرض محترفي المركز</button></article></div><p role="status" data-center-training-feedback></p>`);
   host.addEventListener('click',event=>{const button=event.target.closest('[data-center-training-route]');if(button)void navigate(button)});section=host;document.getElementById('main')?.append(host);return host;
  }
  async function open(){
