@@ -267,12 +267,16 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     visible:
       id: home-account
     timeout: 20000
+# The last navigation card reaches the scroll boundary before it can be
+# centered on iOS. Require full visibility and tap the actual control instead.
 - scrollUntilVisible:
     element:
       id: nav-notifications
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 100
     timeout: 20000
+- assertVisible:
+    id: nav-notifications
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -466,12 +470,16 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     visible:
       id: home-account
     timeout: 20000
+# The last navigation card reaches the scroll boundary before it can be
+# centered on iOS. Require full visibility and tap the actual control instead.
 - scrollUntilVisible:
     element:
       id: nav-notifications
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 100
     timeout: 20000
+- assertVisible:
+    id: nav-notifications
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:

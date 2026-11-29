@@ -25,8 +25,17 @@ done
 test "$ready" = 1
 device=()
 if [ "$platform" = ios ]; then
+  # Reboot the already-installed simulator after native compilation so XCTest
+  # starts against a fresh device service. Do not change the driver timeout or
+  # skip any Maestro flow or assertion.
+  simulator="${HYDROLAND_SIMULATOR_ID:?An installed simulator is required}"
+  xcrun simctl shutdown "$simulator" || true
+  xcrun simctl boot "$simulator"
+  xcrun simctl bootstatus "$simulator" -b
+  xcrun simctl get_app_container "$simulator" com.hydroland.acceptance app >/dev/null
+  xcrun simctl io "$simulator" screenshot "$artifact_dir/ios-preflight.png"
   # Keep driver startup diagnostics, which precede the first per-flow log.
-  device=(--verbose --device "${HYDROLAND_SIMULATOR_ID:?An installed simulator is required}")
+  device=(--verbose --device "$simulator")
 fi
 maestro "${device[@]}" test --format junit --output "$artifact_dir/junit.xml" \
   --test-output-dir "$artifact_dir/maestro" --debug-output "$artifact_dir/maestro" apps/mobile/.maestro \
