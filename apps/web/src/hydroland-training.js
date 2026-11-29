@@ -11,6 +11,18 @@
   "مبلغ ثابت مع نسبة": "Fixed amount plus percentage",
   "راتب فقط (بدون استحقاق إضافي عن الدورة)": "Salary only (no additional course compensation)",
   "أكاديمية التدريب": "Training Academy",
+  "دروس الأكاديمية": "Academy lessons",
+  "جارٍ تحميل الدروس...": "Loading lessons...",
+  "المحتوى غير متاح لهذا التسجيل.": "Content is not available for this enrollment.",
+  "العودة إلى قائمة الدروس": "Back to lessons",
+  "إغلاق الدروس": "Close lessons",
+  "فتح الدرس": "Open lesson",
+  "تحميل PDF الخاص": "Download private PDF",
+  "أقر بقراءة هذه النسخة من الدرس": "Acknowledge reading this lesson revision",
+  "تم تسجيل إقرار القراءة": "Reading acknowledged",
+  "إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.": "Reading acknowledgement does not establish attendance, competence or course completion, and does not issue a certificate.",
+  "لا توجد دروس متاحة.": "No lessons available.",
+  "الإصدار": "Version",
   "سجلك التدريبي المباشر": "Your live training record",
   "دوراتي": "My courses",
   "دورات نشطة": "Active courses",
@@ -405,7 +417,75 @@
     }catch(error){uiLocale.setHTML(list, uiLocale.html`<p>${uiLocale.messageHTML(error instanceof Error?localErrorMessage(error):uiLocale.message('تعذر تحميل دورات المدرب'))}</p>`);}
   }
 
+  // Private academy content is only rendered inside the active enrollment card.
+  // Neither lesson text nor PDFs are stored in browser storage or passed to the public catalog.
+  let academyGeneration=0;
+  function clearAcademy(){
+    academyGeneration++;
+    section.querySelectorAll('[data-academy-private]').forEach(node=>node.remove());
+  }
+  async function openAcademy(card,enrollmentId){
+    clearAcademy();
+    if(!card.isConnected||section.dataset.trainingMode!=='student'||!auth?.isAuthenticated())return;
+    const generation=academyGeneration,session=auth.getSessionVersion?.(),role=window.HydrolandPortalAccess?.getCurrentRole?.(),version=certificateVersion;
+    const panel=document.createElement('section');panel.dataset.academyPrivate='';panel.setAttribute('aria-label',uiLocale.t('دروس الأكاديمية'));card.append(panel);
+    const current=()=>generation===academyGeneration&&version===certificateVersion&&panel.isConnected&&section.dataset.trainingMode==='student'&&auth.isAuthenticated()&&session===auth.getSessionVersion?.()&&role===window.HydrolandPortalAccess?.getCurrentRole?.();
+    const path='/training/academy/mine/enrollments/'+encodeURIComponent(enrollmentId);
+    let action=0;
+    const loading=()=>uiLocale.setHTML(panel,uiLocale.html`<p role="status">جارٍ تحميل الدروس...</p><button type="button" data-academy-close>إغلاق الدروس</button>`);
+    const denied=()=>{if(current())uiLocale.setHTML(panel,uiLocale.html`<p role="alert">المحتوى غير متاح لهذا التسجيل.</p><button type="button" data-academy-close>إغلاق الدروس</button>`)};
+    const json=async(url,options)=>{const response=await auth.authorizedFetch(url,{cache:'no-store',...options});if(!response.ok)throw Error('ACADEMY_UNAVAILABLE');return response.json()};
+    const listLessons=async()=>{
+      const sequence=++action;loading();
+      try{
+        const data=await json(path);
+        if(!current()||action!==sequence)return;
+        if(data?.enrollmentId!==enrollmentId||!Array.isArray(data.lessons))throw Error('ACADEMY_UNAVAILABLE');
+        uiLocale.setHTML(panel,uiLocale.html`<h4>${esc(data.title)}</h4><p>الإصدار ${esc(data.version)}</p><p>إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.</p><button type="button" data-academy-close>إغلاق الدروس</button>${data.lessons.length?data.lessons.map(item=>uiLocale.html`<article class="hl-course"><b>${esc(item.sequence)}. ${esc(item.title)}</b>${item.acknowledgedAt?uiLocale.html`<p>تم تسجيل إقرار القراءة</p>`:''}<button type="button" data-academy-lesson="${esc(item.id)}">فتح الدرس</button></article>`).join(''):uiLocale.html`<p>لا توجد دروس متاحة.</p>`}`);
+        for(const button of panel.querySelectorAll('[data-academy-lesson]')){
+          const item=data.lessons.find(row=>row.id===button.dataset.academyLesson);
+          button.addEventListener('click',()=>{if(current()&&item)readLesson(item)});
+        }
+      }catch{if(action===sequence)denied()}
+    };
+    const readLesson=async(item)=>{
+      const sequence=++action,lessonPath=path+'/lessons/'+encodeURIComponent(item.id);loading();
+      try{
+        const lesson=await json(lessonPath);
+        if(!current()||action!==sequence)return;
+        if(lesson?.id!==item.id||lesson.contentHash!==item.contentHash)throw Error('ACADEMY_REVISION_CHANGED');
+        uiLocale.setHTML(panel,uiLocale.html`<h4>${esc(lesson.title)}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere" data-academy-text>${esc(lesson.text)}</p><p>إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.</p>${lesson.hasPdf?uiLocale.html`<button type="button" data-academy-pdf>تحميل PDF الخاص</button>`:''}${item.acknowledgedAt?uiLocale.html`<p>تم تسجيل إقرار القراءة</p>`:uiLocale.html`<button type="button" data-academy-ack>أقر بقراءة هذه النسخة من الدرس</button>`}<button type="button" data-academy-back>العودة إلى قائمة الدروس</button><button type="button" data-academy-close>إغلاق الدروس</button>`);
+        panel.querySelector('[data-academy-back]').addEventListener('click',()=>{if(current())listLessons()});
+        const ack=panel.querySelector('[data-academy-ack]');
+        ack?.addEventListener('click',async()=>{
+          if(!current()||action!==sequence||ack.disabled)return;ack.disabled=true;
+          try{
+            const receipt=await json(lessonPath+'/acknowledgement',{method:'POST',body:JSON.stringify({acknowledged:true,expectedContentHash:lesson.contentHash})});
+            if(!current()||action!==sequence)return;
+            if(receipt?.enrollmentId!==enrollmentId||receipt.lessonId!==lesson.id||receipt.contentHash!==lesson.contentHash)throw Error('ACADEMY_REVISION_CHANGED');
+            await listLessons();
+          }catch{if(action===sequence)denied()}
+        });
+        const pdf=panel.querySelector('[data-academy-pdf]');
+        pdf?.addEventListener('click',async()=>{
+          if(!current()||action!==sequence||pdf.disabled)return;pdf.disabled=true;
+          try{
+            const response=await auth.authorizedFetch(lessonPath+'/pdf',{cache:'no-store'});
+            if(!response.ok||!/^application\/pdf(?:;|$)/i.test(response.headers.get('Content-Type')||''))throw Error('ACADEMY_UNAVAILABLE');
+            const blob=await response.blob();
+            if(!current()||action!==sequence)return;
+            const url=URL.createObjectURL(blob),link=document.createElement('a');
+            try{link.href=url;link.download='academy-lesson.pdf';panel.append(link);link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),0)}
+          }catch{if(action===sequence)denied()}
+          finally{if(current()&&action===sequence)pdf.disabled=false}
+        });
+      }catch{if(action===sequence)denied()}
+    };
+    panel.addEventListener('click',event=>{if(event.target.closest?.('[data-academy-close]'))clearAcademy()});
+    await listLessons();
+  }
   async function load(mode){
+    clearAcademy();
     scheduleVersion++;planVersion++;certificateVersion++;planEnrollment=null;section.querySelector('.hl-training-grid').hidden=false;section.querySelector('[data-training-my-certificates]').hidden=true;
     if(mode)requestedMode=mode;
     const instructorPortal=document.querySelector('.hl-role-dashboard[data-role="instructor"]');
@@ -438,11 +518,13 @@
       section.querySelector('[data-training-active]').textContent=String(active);
       section.querySelector('[data-training-completed]').textContent=String(completed);
       section.querySelector('[data-training-progress]').textContent=average+'%';
-      uiLocale.setHTML(list, enrollments.length?enrollments.map(item=>{const progress=Math.max(0,Math.min(100,Number(item.record?.progressPercent||0)));return uiLocale.html`<article class="hl-course"><div class="hl-course-top"><div><b>${esc(item.courseCode)}</b><small>${uiLocale.label(label(item.status))}</small></div><span>${progress}%</span></div><div class="hl-progress"><i style="width:${progress}%"></i></div><small>${uiLocale.label(item.instructorAccountId?'تم تعيين المدرب':'بانتظار تعيين المدرب')}</small>${item.storeCourseOfferId?uiLocale.html`<button type="button" data-account-invoices data-invoice-type="TRAINING_ENROLLMENT" data-invoice-source="${esc(item.id)}">فاتورة العملية</button>`:''}</article>`;}).join(''):uiLocale.html`<p>لا توجد دورات مسجلة على حسابك حتى الآن.</p>`);
+      uiLocale.setHTML(list, enrollments.length?enrollments.map(item=>{const progress=Math.max(0,Math.min(100,Number(item.record?.progressPercent||0)));return uiLocale.html`<article class="hl-course"><div class="hl-course-top"><div><b>${esc(item.courseCode)}</b><small>${uiLocale.label(label(item.status))}</small></div><span>${progress}%</span></div><div class="hl-progress"><i style="width:${progress}%"></i></div><small>${uiLocale.label(item.instructorAccountId?'تم تعيين المدرب':'بانتظار تعيين المدرب')}</small>${item.storeCourseOfferId?uiLocale.html`<button type="button" data-account-invoices data-invoice-type="TRAINING_ENROLLMENT" data-invoice-source="${esc(item.id)}">فاتورة العملية</button>`:''}${item.storeCourseOfferId&&item.status==='ACTIVE'?uiLocale.html`<button type="button" data-academy-open="${esc(item.id)}">دروس الأكاديمية</button>`:''}</article>`;}).join(''):uiLocale.html`<p>لا توجد دورات مسجلة على حسابك حتى الآن.</p>`);
     }catch(error){if(studentCurrent())uiLocale.setHTML(list, uiLocale.html`<p>${uiLocale.messageHTML(error instanceof Error?localErrorMessage(error):uiLocale.message('تعذر تحميل بيانات التدريب'))}</p>`);}
   }
   document.addEventListener('click',event=>{const button=event.target.closest?.('[data-hl-action="training"],[data-training-open]');if(!button)return;event.preventDefault();section.scrollIntoView({behavior:shortcutScrollBehavior(),block:'start'});if(!auth?.isAuthenticated()){const list=section.querySelector('[data-training-list]');if(list)uiLocale.setHTML(list, uiLocale.html`<p>سجل الدخول لعرض بيانات التدريب.</p>`);return}const instructor=Boolean(button.closest?.('.hl-role-dashboard[data-role="instructor"]'));load(instructor?'instructor':undefined);});
   section.addEventListener('click',async event=>{
+    const academy=event.target.closest?.('[data-academy-open]');
+    if(academy){await openAcademy(academy.closest('.hl-course'),academy.dataset.academyOpen);return}
     if(event.target.closest?.('[data-training-my-certificates]')){await load('student-certificates');return}
     if(event.target.closest?.('[data-training-certificates-refresh]')){await loadProfessionalCertificates(section.dataset.trainingMode==='student-certificates');return}
     if(event.target.closest?.('[data-training-courses-back]')){await load('student');return}
@@ -475,6 +557,9 @@
   document.addEventListener('hydroland:session-cleared',()=>{scheduleVersion++;planVersion++;certificateVersion++;planEnrollment=null;if(['professional-schedule','professional-plan','professional-certificates','student-certificates'].includes(section.dataset.trainingMode))uiLocale.setText(section.querySelector('[data-training-list]'), ...['سجل الدخول لعرض بيانات التدريب.'])});
   document.addEventListener('hydroland:portal-cleared',()=>{certificateVersion++;if(['professional-certificates','student-certificates'].includes(section.dataset.trainingMode))section.querySelector('[data-training-list]').textContent=''});
   document.addEventListener('hydroland:role-changed',()=>{if(section.dataset.trainingMode==='student-certificates'&&certificatePortalRole!==window.HydrolandPortalAccess?.getCurrentRole?.()){certificateVersion++;section.querySelector('[data-training-list]').textContent=''}if(window.HydrolandPortalAccess?.getCurrentRole?.()!=='instructor'){if(section.dataset.trainingMode==='professional-certificates'){certificateVersion++;section.querySelector('[data-training-list]').textContent=''}if(section.dataset.trainingMode==='professional-plan'){planVersion++;planEnrollment=null;section.querySelector('[data-training-list]').textContent=''}}});
+  for(const event of ['hydroland:session-cleared','hydroland:portal-cleared','hydroland:role-changed','hydroland:auth-changed','hydroland:session-refreshed'])document.addEventListener(event,clearAcademy);
+  window.addEventListener('pagehide',clearAcademy);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAcademy()});
   document.addEventListener('hydroland:auth-changed',()=>load(requestedMode));
   window.HydrolandTraining={reload:mode=>load(mode)};
   setTimeout(load,0);
