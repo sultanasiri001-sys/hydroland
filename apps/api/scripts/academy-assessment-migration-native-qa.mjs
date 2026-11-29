@@ -25,7 +25,9 @@ export async function runAcademyMigrationIdentityAcceptance(){
     const reject=(statement,code)=>{
       let failure;
       try{raw('BEGIN;\n'+prefix+statement+';\nROLLBACK;');}catch(error){failure=String(error.stderr);}
-      assert.ok(failure,'Database accepted a malformed or unscoped source');assert.ok(failure.includes(code),failure);
+      assert.ok(failure,'Database accepted a malformed or unscoped source');
+      const actual=failure.match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1];
+      assert.ok((Array.isArray(code)?code:[code]).includes(actual),failure);
     };
     const ids=Object.fromEntries(['center','offer','enrollment','session'].map(name=>[name,type==='uuid'?randomUUID():'historical-'+name+'-not-a-uuid']));
     const legacy={curriculum:randomUUID(),lesson:randomUUID(),ack:randomUUID()};
@@ -79,8 +81,10 @@ export async function runAcademyMigrationIdentityAcceptance(){
       record(type+': original retained curriculum accepts the new catalog, media, exam and live-session graph');
 
       reject(`UPDATE "AcademyExamAttempt" SET "enrollmentId"=${literal(type==='uuid'?randomUUID():'missing-native-enrollment')} WHERE id=${literal(attempt)}`,'23503');
-      reject(`DELETE FROM "StoreCourseOffer" WHERE id=${literal(ids.offer)}`,'23503');
-      reject(`DELETE FROM "TrainingSession" WHERE id=${literal(ids.session)}`,'23503');
+      // PostgreSQL 18 reports RESTRICT as restrict_violation; earlier versions
+      // report foreign_key_violation. Both must block the exact original delete.
+      reject(`DELETE FROM "StoreCourseOffer" WHERE id=${literal(ids.offer)}`,['23503','23001']);
+      reject(`DELETE FROM "TrainingSession" WHERE id=${literal(ids.session)}`,['23503','23001']);
       reject(`UPDATE "AcademyQuestionVersion" SET "reviewedByAccountId"="createdByAccountId" WHERE id=${literal(question)}`,'23514');
       reject(`UPDATE "AcademyQuestionVersion" SET state='REVOKED' WHERE id=${literal(question)}`,'23514');
       reject(`UPDATE "AcademyExamVersion" SET questions='{}' WHERE id=${literal(exam)}`,'23514');
