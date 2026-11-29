@@ -115,6 +115,11 @@ test('PR, push, foreign workflow and wrong repository are rejected before reads 
 });
 test('a missed cadence creates only the separate liveness issue and escalates after 30 minutes',()=>{
   const mock=mockGh(evidence(20));let result=runMonitorLiveness({env,gh:mock.gh,now});assert.equal(result.status,'SCHEDULE_LATE');assert.equal(mock.issues.length,1);assert.equal(mock.issues[0].assignees.length,0);
+  assert.equal(result.cadenceMinutes,15);assert.equal(result.escalationAfterMinutes,30);
+  assert.equal(result.coverage.expectedSlots,96);assert.equal(result.coverage.observedSlots,1);assert.equal(result.coverage.missingSlots.length,95);
+  assert.match(mock.issues[0].body,/This check does not verify independent monitoring, including the Render observer/);
+  assert.match(mock.issues[0].body,/independent monitoring evidence must be assessed separately and cannot replace missing GitHub scheduled-observation slots/);
+  assert.doesNotMatch(mock.issues[0].body,/independent monitoring service is still needed/);
   result=runMonitorLiveness({env,gh:mock.gh,now:now+10*60_000});assert.equal(result.escalate,true);assert.equal(mock.issues.length,1);assert.deepEqual(mock.issues[0].assignees,[{login:'sultanasiri001-sys'}]);
   runMonitorLiveness({env,gh:mock.gh,now:now+15*60_000});assert.equal(mock.issues[0].assignees.length,1);assert.equal(mock.calls.some(call=>call.args.includes('a06-provider-watch')||call.args.includes('production-uptime')),false);
 });
