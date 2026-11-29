@@ -1017,6 +1017,7 @@ jobs:
           fi
           STORE_E2E_BASE_URL=http://127.0.0.1:3101/api/v1 node apps/api/scripts/store-checkout-http-e2e.mjs
           STORE_E2E_BASE_URL=http://127.0.0.1:3101/api/v1 node apps/api/scripts/store-offerings-http-e2e.mjs
+          STORE_REPORT_DB_TEST_CONFIRM=DISPOSABLE_LOOPBACK_ONLY node apps/api/scripts/store-order-comparison-http-db-e2e.mjs
           CONTROLS_E2E_BASE_URL=http://127.0.0.1:3101/api/v1 node apps/api/scripts/operational-controls-http-e2e.mjs
           node --test apps/api/scripts/moyasar-webhook-validation.cjs
           node --test apps/api/scripts/payment-idempotency-validation.cjs

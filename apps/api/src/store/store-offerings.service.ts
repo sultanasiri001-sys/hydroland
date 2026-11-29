@@ -7,6 +7,7 @@ import { createCommerceContractSnapshot } from '../commerce/commerce-contract-sn
 
 import { normalizeSale, priceActivity } from './activity-promotions';
 import { catalogDetails } from './product-catalog';
+import { compareStoreOrders, storeOrderPeriod } from './store-order-comparison';
 
 const productFields = ['catalogDetails','sku','nameAr','description','priceMinor','stockQuantity','kind','status'];
 const courseFields = ['saleDetails','courseCode','title','description','locationName','startsAt','endsAt','capacity','priceMinor','status'];
@@ -83,8 +84,8 @@ export class StoreOfferingsService {
     };
     const start=day(from),last=day(to);
     if(start!==null&&last!==null&&last<start)throw new BadRequestException('سبق تاريخ النهاية تاريخ البداية.');
-    const lower=start===null?Prisma.empty:Prisma.sql`AND o."createdAt" >= ${new Date(start)}`;
-    const upper=last===null?Prisma.empty:Prisma.sql`AND o."createdAt" < ${new Date(last+86400000)}`;
+    const lower=start===null?Prisma.empty:Prisma.sql`AND o."createdAt" >= (${new Date(start)}::timestamptz AT TIME ZONE 'UTC')`;
+    const upper=last===null?Prisma.empty:Prisma.sql`AND o."createdAt" < (${new Date(last+86400000)}::timestamptz AT TIME ZONE 'UTC')`;
     return this.db.serializable(async tx=>{
       const org=await this.providerScope(tx,accountId);
       // An order can contain several sellers. Aggregate only this seller's original lines.
@@ -95,6 +96,14 @@ export class StoreOfferingsService {
         WHERE (i."contractSnapshot"->'issuer'->>'organizationId'=${org.id} OR (i."contractSnapshot" IS NULL AND p."organizationId"::text=${org.id}))
         ${lower} ${upper}
         GROUP BY o.id,o."createdAt",o.status,o.currency ORDER BY o."createdAt" DESC,o.id DESC LIMIT 200`);
+    });
+  }
+
+  orderComparison(accountId:string,from?:string,to?:string,compareFrom?:string,compareTo?:string) {
+    const current=storeOrderPeriod(from,to),comparison=storeOrderPeriod(compareFrom,compareTo);
+    return this.db.serializable(async tx=>{
+      const org=await this.providerScope(tx,accountId);
+      return compareStoreOrders(tx,org.id,current,comparison);
     });
   }
 
