@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const { ExternalIntegrationRegistryController } = require('../dist/integrations/external-integration-registry.controller.js');
 const PREFIX='EXTERNAL_INTEGRATION:', SEC='EXTERNAL_INTEGRATION_SECRET:';
 const storage=new Map(), auditLog=[];
-let verified=true, attempts=0;
+let verified=true, attempts=0, beforeTransaction;
 const model={
   findMany:async ({where,select,take})=>[...storage].filter(([key])=>key.startsWith(where.key.startsWith)).slice(0,take).map(([key,value])=>select?.key?{key}:{key,value,updatedAt:new Date()}),
   findUnique:async ({where})=>storage.has(where.key)?{key:where.key,value:storage.get(where.key)}:null,
@@ -16,7 +16,7 @@ const model={
   deleteMany:async ({where})=>{const count=storage.delete(where.key)?1:0;return{count};},
 };
 const db={account:{findFirst:async()=>verified?{id:'test-owner',personId:'test-person'}:null},
-  operationalSetting:model,serializable:async work=>{attempts++;return work(db);}};
+  operationalSetting:model,$queryRaw:async()=>[],serializable:async work=>{attempts++;if(beforeTransaction){const hook=beforeTransaction;beforeTransaction=undefined;hook();}return work(db);}};
 const audit={record:async (event)=>{auditLog.push(event);}};
 const ctl=new ExternalIntegrationRegistryController(db,audit);
 const actor={auth:{accountId:'test-owner'}};
@@ -67,6 +67,19 @@ try {
   await expectReject(()=>ctl.saveCredential(actor,entry.id,{secret:second}),'disabled entry rejects new credentials');
   pass(auditLog.length===4&&auditLog.every(event=>!JSON.stringify(event).includes(second)&&!JSON.stringify(event).includes(first)),'one audit entry per successful mutation; no secrets logged');
   pass(attempts===5,'all mutations including rejected disabled update use serializable transaction');
+  // Simulate revocation after the preliminary check but before entering the write transaction.
+  const countBefore=storage.size, auditBefore=auditLog.length;
+  beforeTransaction=()=>{verified=false;};
+  await expectReject(()=>ctl.create(actor,draft),'revocation before transaction prevents draft creation');
+  pass(storage.size===countBefore&&auditLog.length===auditBefore,'revoked draft creation writes neither registry nor audit');
+  verified=true;
+  const another=await ctl.create(actor,draft);
+  await ctl.saveCredential(actor,another.id,{secret:first});
+  const envelopeBefore=JSON.stringify(storage.get(SEC+another.id)), auditBeforeRotate=auditLog.length;
+  beforeTransaction=()=>{verified=false;};
+  await expectReject(()=>ctl.saveCredential(actor,another.id,{secret:second}),'revocation before transaction prevents credential rotation');
+  pass(JSON.stringify(storage.get(SEC+another.id))===envelopeBefore&&auditLog.length===auditBeforeRotate,'revoked rotation preserves prior credential and audit');
+  verified=true;
   console.log('External integration runtime: '+checks+' assertions passed (isolated in-memory fixture, no provider HTTP).');
 } finally {
   if(original===undefined)delete process.env.HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY;
