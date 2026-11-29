@@ -39,11 +39,11 @@ const publicHttpsOrigin = (v: unknown): string => {
 
 @Controller('integrations/external')
 @UseGuards(AccessTokenGuard, AdminGuard)
-@Header('Cache-Control', 'private, no-store')
 export class ExternalIntegrationRegistryController {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   async list() {
     const rows = await this.db.operationalSetting.findMany({
       where: { key: { startsWith: PREFIX } }, orderBy: { updatedAt: 'desc' }, take: 250,
@@ -55,6 +55,7 @@ export class ExternalIntegrationRegistryController {
   }
 
   @Post()
+  @Header('Cache-Control', 'private, no-store')
   async create(@Req() request: {auth: {accountId: string}}, @Body() body: unknown) {
     if (!own(body)) throw new BadRequestException('A JSON object is required.');
     // Never accept tokens, secrets, custom headers, arbitrary outbound URLs or writable lifecycle state.
@@ -85,6 +86,7 @@ export class ExternalIntegrationRegistryController {
   }
 
   @Post(':id/disable')
+  @Header('Cache-Control', 'private, no-store')
   async disable(@Req() request: {auth: {accountId: string}}, @Param('id') id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)) throw new BadRequestException('Invalid id');
     return this.db.serializable(async tx => {
