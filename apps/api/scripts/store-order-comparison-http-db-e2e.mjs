@@ -5,8 +5,11 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const databaseUrl=new URL(process.env.DATABASE_URL||'postgresql://missing');
+// The existing guarded form-library replay retains this exact isolated CI database name.
+const formLibraryReplay=process.env.CI==='true'&&process.env.FORM_LIBRARY_E2E_CONFIRM==='ISOLATED_LOOPBACK_DATABASE'
+  &&databaseUrl.pathname==='/hydroland_form_library_ci';
 assert(['127.0.0.1','localhost','[::1]'].includes(databaseUrl.hostname)
-  &&/test/.test(databaseUrl.pathname)&&process.env.STORE_REPORT_DB_TEST_CONFIRM==='DISPOSABLE_LOOPBACK_ONLY',
+  &&(/test/.test(databaseUrl.pathname)||formLibraryReplay)&&process.env.STORE_REPORT_DB_TEST_CONFIRM==='DISPOSABLE_LOOPBACK_ONLY',
   'Requires an explicitly confirmed disposable loopback test database');
 Object.assign(process.env,{NODE_ENV:'test',JWT_SECRET:'synthetic-store-report-auth-secret-at-least-32'});
 const require=createRequire(import.meta.url),{Module}=require('@nestjs/common'),{NestFactory}=require('@nestjs/core');
