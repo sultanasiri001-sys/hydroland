@@ -28,7 +28,7 @@ export function testDatabase(){
 export async function runtimeFingerprint(){
   const files=[];
   for(const dir of [join(root,'apps/api/dist/governance'),join(root,'apps/web/dist')]){
-    for(const name of (await readdir(dir)).sort())if(/^academy.*\.js$|^hydroland-(?:academy.*|training|center-training|role-dashboards|i18n)\.js$|^governance\.module\.js$|^index\.html$/.test(name)){
+    for(const name of (await readdir(dir)).sort())if(/^(?:academy|training).*\.js$|^hydroland-(?:academy.*|training|center-training|role-dashboards|i18n)\.js$|^governance\.module\.js$|^index\.html$/.test(name)){
       const path=join(dir,name);files.push({path:path.slice(root.length+1),sha256:sha(await readFile(path))});
     }
   }

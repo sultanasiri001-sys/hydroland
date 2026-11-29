@@ -43,6 +43,9 @@ async function boot(context,actor,role='admin',locale='ar'){
     await ready(page);
   }else{
     await page.evaluate(()=>window.HydrolandTraining.reload('student'));
+    const entry=page.locator('#navigation a[href="#training"]');
+    if(!await entry.isVisible())await page.locator('#menu').click();
+    await entry.click();
     await expect(page.locator('.hl-training')).toBeVisible();
   }
   return page;
@@ -53,7 +56,8 @@ async function refresh(page){await panel(page).locator('[data-academy-action="re
 async function save(page,host,url,method='POST',button='button[type="submit"]'){
   console.log('LIVE academy UI command',method,url);
   const submitted=await host.elementHandle();expect(submitted).not.toBeNull();
-  const responsePromise=page.waitForResponse(response=>response.request().method()===method&&new URL(response.url()).pathname===('/api/v1/training/academy'+url),{timeout:15_000});
+  const fullPath=url.startsWith('/training/')?url:'/training/academy'+url;
+  const responsePromise=page.waitForResponse(response=>response.request().method()===method&&new URL(response.url()).pathname===('/api/v1'+fullPath),{timeout:15_000});
   await host.locator(button).click();const response=await responsePromise;
   expect(response.ok(),await response.text()).toBeTruthy();const value=await response.json();
   await expect.poll(()=>submitted.evaluate(node=>node.isConnected)).toBe(false);await submitted.dispose();await ready(page);
@@ -91,6 +95,7 @@ async function selectScope(page,offerId,curriculumId){
   if(curriculumId){const curriculum=panel(page).locator('select[data-academy-curriculum]');if(await curriculum.inputValue()!==curriculumId){await curriculum.selectOption(curriculumId);await ready(page);}}
 }
 async function screenshot(page,testInfo,name){await page.screenshot({path:testInfo.outputPath(name+'.png'),fullPage:true});await testInfo.attach(name,{path:testInfo.outputPath(name+'.png'),contentType:'image/png'});}
+async function elementScreenshot(locator,testInfo,name){await locator.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));await locator.screenshot({path:testInfo.outputPath(name+'.png')});await testInfo.attach(name,{path:testInfo.outputPath(name+'.png'),contentType:'image/png'});}
 async function noOverflow(page){expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();}
 
 test('No-Code academy completes real non-diving author, independent reviewer and learner journey in Arabic and English on desktop and mobile',async({browser},testInfo)=>{
@@ -185,14 +190,22 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     await mobile.locator('[data-academy-open="'+enrollment.id+'"]').click();await expect(privatePanel(mobile)).toContainText('Synthetic navigation curriculum');
     await expect(privatePanel(mobile)).toContainText('Learning and assessments');await expect(privatePanel(mobile)).toContainText('Passed');await noOverflow(mobile);
     await screenshot(mobile,testInfo,'05-learning-result-en-mobile');
+    await elementScreenshot(privatePanel(mobile).locator('[data-academy-learning] > .hl-academy-box').first(),testInfo,'05b-learning-progress-en-mobile-detail');
+    await elementScreenshot(privatePanel(mobile).locator('[data-academy-exam-result]'),testInfo,'05c-exam-grade-en-mobile-detail');
+    await elementScreenshot(mobile.locator('.hl-training-grid'),testInfo,'05d-original-course-progress-en-mobile-detail');
     await mobile.evaluate(()=>window.HydrolandI18n.setLocale('ar'));await noOverflow(mobile);await screenshot(mobile,testInfo,'06-learning-result-ar-mobile');
+    await elementScreenshot(privatePanel(mobile).locator('[data-academy-learning] > .hl-academy-box').first(),testInfo,'06b-learning-progress-ar-mobile-detail');
+    await elementScreenshot(privatePanel(mobile).locator('[data-academy-exam-result]'),testInfo,'06c-exam-grade-ar-mobile-detail');
+    await elementScreenshot(mobile.locator('.hl-training-grid'),testInfo,'06d-original-course-progress-ar-mobile-detail');
     await author.setViewportSize({width:390,height:844});await author.evaluate(()=>window.HydrolandI18n.setLocale('en'));await tab(author,'catalog');await noOverflow(author);await screenshot(author,testInfo,'07-management-en-mobile');
     await author.evaluate(()=>window.HydrolandI18n.setLocale('ar'));await noOverflow(author);await screenshot(author,testInfo,'07b-management-ar-mobile');
 
     await author.setViewportSize({width:1440,height:1000});await tab(author,'curricula');await selectScope(author,offerId);
     await panel(author).locator('[data-academy-action="copy-curriculum"][data-id="'+curriculum.id+'"]').click();await ready(author);
-    host=form(author,'curriculum');await input(host,'title').fill('Synthetic navigation curriculum v2 '+suffix);await input(host,'rightsReference').fill(reference);await input(host,'rightsValidUntil').fill(localDate(f.dates.validUntil));
-    const revised=await save(author,host,'/center/offers/'+offerId+'/curricula');expect(revised.version).toBe(2);
+    host=form(author,'curriculum');await expect(input(host,'title')).toHaveValue(curriculum.title);
+    const revisedTitle='Synthetic navigation curriculum v2 '+suffix;
+    await input(host,'title').fill(revisedTitle);await input(host,'rightsReference').fill(reference);await input(host,'rightsValidUntil').fill(localDate(f.dates.validUntil));
+    const revised=await save(author,host,'/center/offers/'+offerId+'/curricula');expect(revised.version).toBe(2);expect(revised.title).toBe(revisedTitle);
     await tab(reviewer,'review');await refresh(reviewer);await independentReview(reviewer,'curriculum',revised.id,'/review/curricula/'+revised.id+'/decision',true);
     expect((await f.db.academyEnrollmentBinding.findUniqueOrThrow({where:{enrollmentId:enrollment.id}})).curriculumVersionId).toBe(curriculum.id);
     await privatePanel(mobile).locator('[data-academy-close]').click();await mobile.locator('[data-academy-open="'+enrollment.id+'"]').click();
@@ -204,7 +217,90 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     expect(await f.db.academyCurriculumVersion.count({where:{offerId}})).toBe(2);expect(await f.db.academyLessonAcknowledgement.count({where:{enrollmentId:enrollment.id}})).toBe(3);
     const grades=f.ok(await f.call(f.student,'/training/academy/assessments/mine/enrollments/'+enrollment.id+'/results'));expect(JSON.stringify(grades)).toContain('100');
     const after=await runtimeFingerprint();assert.equal(after.hash,runtime.hash);expect(f.externalAttempts).toEqual([]);
-    const evidence={suite:'ACADEMY_COMPLETE_LIVE_BROWSER_NO_CODE',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,nonDivingDomainId:domain.id,newAgencyId:agency.id,courseId:course.id,actions:['UI domain/agency/course creation','UI independent publication','UI original offer activation','UI private media upload/publication','UI ordered text/PDF/video curriculum','UI independent curriculum publication','UI question/exam authoring and independent publication','UI native student enrollment','UI curriculum assignment after synthetic admission/consent gate','UI private PDF download and genuine blob video playback','UI exact-revision reading acknowledgement','UI timed exam start/submission and server 100% grade','AR/EN desktop/mobile screenshots','UI new curriculum version and independent publication','UI agency archive immediately denies access'],runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,originalTrainingAndFinanceUnchanged:true,requests:f.requests,blockedThirdPartyResources:f.blockedExternal,limitations:['Admission activation and approved participation sources are synthetic test preconditions.','No genuine content rights, external agency accreditation, real Zoom call, real practical sign-off or operational certificate acceptance is claimed.']};
+    const evidence={suite:'ACADEMY_COMPLETE_LIVE_BROWSER_NO_CODE',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,responsiveWeb:true,nativeMobileDeviceAcceptance:false,nonDivingDomainId:domain.id,newAgencyId:agency.id,courseId:course.id,actions:['UI domain/agency/course creation','UI independent publication','UI original offer activation','UI private media upload/publication','UI ordered text/PDF/video curriculum','UI independent curriculum publication','UI question/exam authoring and independent publication','UI native student enrollment','UI curriculum assignment after synthetic admission/consent gate','UI private PDF download and genuine blob video playback','UI exact-revision reading acknowledgement','UI timed exam start/submission and server 100% grade','AR/EN desktop/mobile screenshots','UI new curriculum version and independent publication','UI agency archive immediately denies access'],runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,originalTrainingAndFinanceUnchanged:true,requests:f.requests,blockedThirdPartyResources:f.blockedExternal,limitations:['Admission activation and approved participation sources are synthetic test preconditions.','No genuine content rights, external agency accreditation, real Zoom call, real practical sign-off or operational certificate acceptance is claimed.']};
     await testInfo.attach('real-api-no-code-evidence',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
+  }finally{await Promise.allSettled(contexts.map(c=>c.close()));await f.close();}
+});
+
+test('No-Code operational sources are authored as structured non-water profiles, independently approved and pinned to the matching new agency course',async({browser},testInfo)=>{
+  f=await createAcademyAcceptanceFixture({serveWeb:true});
+  const runtime=await runtimeFingerprint(),contexts=[];
+  const context=async options=>{const c=await browser.newContext(options);contexts.push(c);return c;};
+  const snapshot=async()=>JSON.stringify(await Promise.all([f.db.trainingEnrollment.findMany(),f.db.trainingRecord.findMany(),f.db.trainingStage.findMany(),f.db.trainingSession.findMany(),f.db.trainingSkill.findMany(),f.db.trainingCertificate.findMany(),f.db.financeEntry.findMany(),f.db.commerceCollectionEvidence.findMany()]));
+  try{
+    const author=await boot(await context({viewport:{width:1440,height:1000}}),f.author);
+    const reviewer=await boot(await context({viewport:{width:1440,height:1000}}),f.reviewer,'admin','en');
+    const suffix=randomUUID().slice(0,8).toUpperCase(),courseCode='QA_ONLINE_NAV_'+suffix;
+    const before=await snapshot();
+    const domain=await createNode(author,reviewer,{kind:'DOMAIN',code:'QA_SOURCE_FIELD_'+suffix,title:'Synthetic non-water maritime navigation field '+suffix});
+    const agency=await createNode(author,reviewer,{kind:'AGENCY',code:'QA_NAV_AGENCY_'+suffix,title:'Synthetic new navigation agency for source review '+suffix,parentId:domain.id});
+    await tab(author,'catalog');let host=form(author,'catalog');
+    await input(host,'kind').selectOption('COURSE');await input(host,'code').fill(courseCode);await input(host,'title').fill('Synthetic source-governed online navigation '+suffix);
+    await input(host,'parentId').selectOption(agency.id);await input(host,'centerOrganizationId').selectOption(f.center.id);
+    let course=await save(author,host,'/admin/catalog');course=course.node??course;
+
+    await tab(author,'standards');host=form(author,'operational-standard');
+    await expect(host.locator('textarea[name="profile"],textarea[name="json"]')).toHaveCount(0);
+    await input(host,'agencyCode').selectOption(agency.code.toUpperCase());
+    for(const[name,value]of Object.entries({programCode:courseCode,level:'SYNTHETIC_NON_WATER_NAV',edition:'SYNTHETIC_TEST_1',minimumAge:'18',minimumCompletedSessions:'1',instructorCredentialTitles:'SYNTHETIC_NAV_INSTRUCTOR',requiredSkillCodes:'SYNTHETIC_NAV_SKILL',reason:reference}))await input(host,name).fill(value);
+    const source=host.locator('[data-standard-source]').first();
+    await input(source,'sourceAuthority').selectOption('AGENCY');
+    for(const[name,value]of Object.entries({sourceReference:reference,sourceEdition:'SYNTHETIC_TEST_1',sourceLocator:'Synthetic navigation clause 1; no external authority'}))await input(source,name).fill(value);
+    const band=host.locator('[data-standard-supervision]').first();
+    await input(band,'standardEnvironment').selectOption('ONLINE');
+    for(const[name,value]of Object.entries({bandMinimumAge:'18',bandMaximumAge:'120',studentsPerInstructor:'1'}))await input(band,name).fill(value);
+    await expect(input(band,'maximumDepthMetres')).toBeDisabled();await expect(band.locator('[data-standard-depth]')).toBeHidden();
+    await screenshot(author,testInfo,'10-structured-source-authoring-ar-desktop');
+    const sourceRequest=author.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/v1/training/standards');
+    const drafted=await save(author,host,'/training/standards');
+    expect((await sourceRequest).postDataJSON().profile.requirements.supervision[0]).not.toHaveProperty('maximumDepthMetres');
+    expect(drafted.state).toBe('REVIEW');expect(drafted.profile.agencyCode).toBe(agency.code);expect(drafted.profile.programCode).toBe(courseCode);
+    expect(drafted.profile.requirements.supervision[0].environment).toBe('ONLINE');expect(drafted.profile.requirements.minimumOpenWaterDives).toBe(0);
+    await tab(reviewer,'standards');await refresh(reviewer);
+    let decision=panel(reviewer).locator('[data-academy-standard="'+drafted.id+'"] [data-academy-form="standard-decision"]');
+    await input(decision,'approvalReference').fill(reference);await input(decision,'validUntil').fill(localDate(f.dates.validUntil));await input(decision,'reviewed').check();
+    const approved=await save(reviewer,decision,'/training/standards/'+drafted.id+'/decision','POST','button[value="APPROVE"]');
+    expect(approved.state).toBe('APPROVED');expect(approved.contentHash).toBe(drafted.contentHash);
+    await elementScreenshot(panel(reviewer).locator('[data-academy-standard="'+drafted.id+'"]'),testInfo,'11-independent-source-approval-en-desktop-detail');
+
+    await tab(author,'catalog');await refresh(author);
+    await panel(author).locator('[data-academy-action="edit-node"][data-id="'+course.id+'"]').click();host=form(author,'catalog');
+    await host.locator('details > summary').click();await input(host,'operationalProfileId').selectOption(drafted.id);
+    await expect(host.locator('[data-operational-profile-summary]')).toContainText(courseCode);
+    course=await save(author,host,'/admin/catalog/'+course.id,'PATCH');course=course.node??course;
+    expect(course.definition.operationalProfileId).toBe(drafted.id);expect(course.definition.operationalProfileHash).toBe(drafted.contentHash);
+    course=await nodeDecision(author,course,'SUBMIT');
+    await tab(reviewer,'catalog');await refresh(reviewer);course=await nodeDecision(reviewer,course,'PUBLISH');
+    await refresh(author);await screenshot(author,testInfo,'12-course-pinned-to-approved-source-ar-desktop');
+    const row=panel(author).locator('[data-academy-node="'+course.id+'"]');await row.locator('[data-academy-action="offer-node"]').click();host=form(author,'offer');
+    for(const[name,value]of Object.entries({description:reference,locationName:'Synthetic online navigation laboratory',startsAt:localDate(f.dates.startsAt),endsAt:localDate(f.dates.endsAt),capacity:'5',priceMinor:'0'}))await input(host,name).fill(value);
+    const provision=await save(author,host,'/admin/catalog/'+course.id+'/offer');
+    await row.locator('[data-academy-action="publish-offer"]').click();host=form(author,'offer-status');await input(host,'reason').fill(reference);await save(author,host,'/admin/catalog/'+course.id+'/offer-status');
+    const student=await boot(await context({viewport:{width:390,height:844},isMobile:true,deviceScaleFactor:1}),f.student,'student','en');
+    await expect(student.locator('[data-academy-course="'+course.id+'"]')).toContainText(course.title);
+    await expect(student.locator('[data-academy-course="'+course.id+'"] [data-catalog-enroll]')).toBeVisible();
+    await f.changed('diverProfile',{accountId:f.student.id},{dateOfBirth:new Date(new Date().getUTCFullYear()-10,0,1)},async()=>{
+      await student.evaluate(()=>window.HydrolandTraining.reload('student'));
+      await expect(student.locator('[data-academy-course="'+course.id+'"]')).toContainText('Current prerequisites are not satisfied.');
+      await expect(student.locator('[data-academy-course="'+course.id+'"] [data-catalog-enroll]')).toHaveCount(0);
+    });
+    await student.evaluate(()=>window.HydrolandTraining.reload('student'));
+    await expect(student.locator('[data-academy-course="'+course.id+'"] [data-catalog-enroll]')).toBeVisible();
+    await elementScreenshot(student.locator('[data-academy-course="'+course.id+'"]'),testInfo,'13-source-bound-course-en-mobile-detail');
+    await author.setViewportSize({width:390,height:844});await tab(author,'standards');await noOverflow(author);
+    await elementScreenshot(panel(author).locator('[data-academy-standard="'+drafted.id+'"]'),testInfo,'14-approved-source-ar-mobile-detail');
+    await author.evaluate(()=>window.HydrolandI18n.setLocale('en'));await noOverflow(author);
+    await elementScreenshot(panel(author).locator('[data-academy-standard="'+drafted.id+'"]'),testInfo,'15-approved-source-en-mobile-detail');
+
+    await tab(reviewer,'standards');await refresh(reviewer);decision=panel(reviewer).locator('[data-academy-standard="'+drafted.id+'"] [data-academy-form="standard-decision"]');
+    await input(decision,'approvalReference').fill(reference+' WITHDRAWN');await input(decision,'reviewed').check();
+    const revoked=await save(reviewer,decision,'/training/standards/'+drafted.id+'/decision','POST','button[value="REVOKE"]');expect(revoked.state).toBe('REVOKED');
+    await student.evaluate(()=>window.HydrolandTraining.reload('student'));
+    await expect(student.locator('[data-academy-course="'+course.id+'"]')).toHaveCount(0);
+    const retained=f.ok(await f.call(f.author,'/training/academy/admin/catalog/'+course.id+'/history'));
+    expect(JSON.stringify(retained)).toContain(drafted.contentHash);
+    expect(await snapshot()).toBe(before);expect(f.externalAttempts).toEqual([]);
+    const after=await runtimeFingerprint();expect(after.hash).toBe(runtime.hash);
+    await testInfo.attach('source-profile-no-code-evidence',{body:JSON.stringify({suite:'ACADEMY_STRUCTURED_OPERATIONAL_SOURCE_NO_CODE_BROWSER',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,responsiveWeb:true,nativeMobileDeviceAcceptance:false,domainId:domain.id,agencyId:agency.id,courseId:course.id,sourceProfileId:drafted.id,sourceProfileHash:drafted.contentHash,offerId:provision.offerId,structuredForm:true,independentApproval:true,exactAgencyAndCoursePin:true,nonWaterContext:'ONLINE',depthInputOmitted:true,revocationDeniedCurrentCatalog:true,originalEnrollmentsSessionsSkillsCertificatesFinanceUnchanged:true,runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,requests:f.requests,limitations:['Synthetic sources and human review references are test data, not real agency authority or content licences.','Source authoring does not activate enrollment, sign practical competence, issue a certificate or execute finance.']},null,2),contentType:'application/json'});
   }finally{await Promise.allSettled(contexts.map(c=>c.close()));await f.close();}
 });

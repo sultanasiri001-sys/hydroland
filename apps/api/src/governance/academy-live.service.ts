@@ -16,7 +16,7 @@ import {AcademyZoomError,zoomChallenge,zoomDate,zoomHash,zoomMeetingId,zoomMeeti
 type Tx=Prisma.TransactionClient;
 const graph={trainingRecord:{include:{enrollment:true,certificate:{select:{id:true}}}}} satisfies Prisma.TrainingSessionInclude;
 type Session=Prisma.TrainingSessionGetPayload<{include:typeof graph}>;
-type Scope={session:Session;manager:boolean;participant:boolean;sourceHash:string};
+type Scope={session:Session;manager:boolean;participant:boolean;sourceHash:string;operationalEligible:boolean};
 type Kind='CREATE'|'SYNC'|'CANCEL';
 const fail=():never=>{throw new ForbiddenException('Current scoped academy live-class access is required.');};
 const input=<T>(work:()=>T)=>{try{return work();}catch(error){if(error instanceof AcademyZoomError)throw new BadRequestException(error.message);throw error;}};
@@ -55,23 +55,27 @@ export class AcademyLiveService {
       await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${session!.instructorAccountId} AND "role"='INSTRUCTOR' FOR SHARE`;
       if(!await tx.account.findFirst({where:{id:session!.instructorAccountId,status:'ACTIVE',emailVerifiedAt:{not:null},roleAssignments:{some:{role:'INSTRUCTOR',status:'ACTIVE'}}},select:{id:true}})||!await hasInstructorCenterAccess(tx,session!.instructorAccountId,centerId))fail();
     }
-    if(!session!.trainingStageId)throw new ConflictException('An original ONLINE or BLENDED training stage is required.');
-    const stage=await tx.trainingStage.findFirst({where:{id:session!.trainingStageId,trainingRecordId:session!.trainingRecordId,deliveryMode:{in:['ONLINE','BLENDED']}},select:{id:true}});
-    if(!stage||session!.tripId||session!.vesselId||session!.facilityOrSiteId)throw new ConflictException('A physical training operation cannot be converted into a virtual class.');
+    const context=sessionEvidence(session!.evidence).trainingStandardContext;
+    const environment=context&&typeof context==='object'&&!Array.isArray(context)?context.environment:undefined;
+    if(!cleanup){
+      if(!session!.trainingStageId||environment!=='ONLINE')throw new ConflictException('The original session must explicitly adopt an approved native ONLINE environment.');
+      const stage=await tx.trainingStage.findFirst({where:{id:session!.trainingStageId,trainingRecordId:session!.trainingRecordId,deliveryMode:{in:['ONLINE','BLENDED']}},select:{id:true}});
+      if(!stage||session!.tripId||session!.vesselId||session!.facilityOrSiteId)throw new ConflictException('A physical training operation cannot be converted into a virtual class.');
+    }
     if(!session!.endsAt||session!.endsAt<=session!.startsAt||session!.endsAt.getTime()-session!.startsAt.getTime()>86400000)throw new ConflictException('A bounded original session start and end are required.');
     if(!cleanup){
       if(enrollment.status!=='ACTIVE'||!courseSchedulable({...enrollment,record:session!.trainingRecord})||!await tx.account.findFirst({where:{id:enrollment.studentAccountId,status:'ACTIVE',emailVerifiedAt:{not:null}},select:{id:true}}))fail();
       const binding=await tx.academyEnrollmentBinding.findUnique({where:{enrollmentId:enrollment.id},select:{curriculumVersionId:true}});
-      const access=binding?await this.learning.learningAccess(tx,enrollment.studentAccountId,enrollment.id):null;
-      // General approved No-Code curricula use their own published rules.
-      // Legacy training retains its original agency/credential/depth gates.
-      const metadata=enrollment.metadata&&typeof enrollment.metadata==='object'&&!Array.isArray(enrollment.metadata)?enrollment.metadata:{};
-      if(!access?.version.catalogCourseId||metadata.trainingStandard)await standardRequest(()=>assertTrainingStandardReady(tx,enrollment,session!.instructorAccountId,session!.startsAt,sessionEvidence(session!.evidence).trainingStandardContext??null));
+      if(binding)await this.learning.learningAccess(tx,enrollment.studentAccountId,enrollment.id);
+      // Catalog publication never substitutes for the original reviewed native
+      // program, instructor qualifications or operational source adoption.
+      await standardRequest(()=>assertTrainingStandardReady(tx,enrollment,session!.instructorAccountId,session!.startsAt,context??null));
       await requireCourseCollection(tx,enrollment);await participationTrainingGate(tx,enrollment.id,session!.startsAt,session!.endsAt??undefined);
     }
     const binding=await tx.academyEnrollmentBinding.findUnique({where:{enrollmentId:enrollment.id},select:{curriculumVersionId:true}});
-    const sourceHash=zoomHash(JSON.stringify({sessionId:session!.id,recordId:session!.trainingRecordId,stageId:session!.trainingStageId,instructorId:session!.instructorAccountId,enrollmentId:enrollment.id,studentId:enrollment.studentAccountId,centerId,courseCode:enrollment.courseCode,startsAt:session!.startsAt.toISOString(),endsAt:session!.endsAt.toISOString(),curriculumVersionId:binding?.curriculumVersionId??null}));
-    return{session:session!,manager,participant,sourceHash};
+    const metadata=enrollment.metadata&&typeof enrollment.metadata==='object'&&!Array.isArray(enrollment.metadata)?enrollment.metadata:{};
+    const sourceHash=zoomHash(JSON.stringify({sessionId:session!.id,recordId:session!.trainingRecordId,stageId:session!.trainingStageId,instructorId:session!.instructorAccountId,enrollmentId:enrollment.id,studentId:enrollment.studentAccountId,centerId,courseCode:enrollment.courseCode,startsAt:session!.startsAt.toISOString(),endsAt:session!.endsAt.toISOString(),curriculumVersionId:binding?.curriculumVersionId??null,trainingStandard:metadata.trainingStandard??null,trainingStandardContext:context??null}));
+    return{session:session!,manager,participant,sourceHash,operationalEligible:!cleanup};
   }
   private async row(tx:Tx,id:string,exclusive=false){
     if(exclusive)await tx.$queryRaw`SELECT "id" FROM "AcademyLiveClass" WHERE id=${id} FOR UPDATE`;
@@ -80,7 +84,7 @@ export class AcademyLiveService {
   private async view(tx:Tx,scope:Scope,row:AcademyLiveClass|null){
     const now=new Date(),session=scope.session,config=this.configuration();
     const sourceCurrent=Boolean(row&&row.sourceHash===scope.sourceHash&&!['CANCELLED','COMPLETED'].includes(session.status));
-    const canJoin=Boolean(scope.participant&&row?.state==='PROVISIONED'&&row.joinUrl&&sourceCurrent&&config.configured&&config.operationallyAuthorized&&now.getTime()>=session.startsAt.getTime()-1800000&&now<session.endsAt!);
+    const canJoin=Boolean(scope.operationalEligible&&scope.participant&&row?.state==='PROVISIONED'&&row.joinUrl&&sourceCurrent&&config.configured&&config.operationallyAuthorized&&now.getTime()>=session.startsAt.getTime()-1800000&&now<session.endsAt!);
     const attendance=row?await tx.academyLiveAttendance.findMany({where:{liveClassId:row.id},select:{accountId:true,eventType:true,occurredAt:true},orderBy:{occurredAt:'asc'},take:200}):[];
     const pending=row?await tx.academyLiveOperation.findFirst({where:{liveClassId:row.id,state:{in:['RESERVED','UNCERTAIN']},kind:{in:['CREATE','SYNC','CANCEL']}},select:{state:true,createdAt:true},orderBy:{createdAt:'desc'}}):null;
     const reconciliationRequired=Boolean(pending&&(pending.state==='UNCERTAIN'||pending.createdAt.getTime()<=now.getTime()-120000));
@@ -105,10 +109,10 @@ export class AcademyLiveService {
   async sessions(actorId:string,enrollmentId:string){
     return this.db.serializable(async tx=>{
       await this.enrollmentRead(tx,actorId,enrollmentId);
-      const rows=await tx.trainingSession.findMany({where:{trainingRecord:{enrollmentId}},select:{id:true,trainingStageId:true,tripId:true,vesselId:true,facilityOrSiteId:true},orderBy:{startsAt:'asc'},take:100});
+      const rows=await tx.trainingSession.findMany({where:{trainingRecord:{enrollmentId}},select:{id:true,trainingStageId:true,tripId:true,vesselId:true,facilityOrSiteId:true,evidence:true},orderBy:{startsAt:'asc'},take:100});
       const stages=await tx.trainingStage.findMany({where:{id:{in:rows.map(row=>row.trainingStageId).filter((id):id is string=>Boolean(id))},deliveryMode:{in:['ONLINE','BLENDED']}},select:{id:true}});
       const ids=new Set(stages.map(row=>row.id)),result=[];
-      for(const row of rows){if(!row.trainingStageId||!ids.has(row.trainingStageId)||row.tripId||row.vesselId||row.facilityOrSiteId)continue;const scoped=await this.scope(tx,actorId,row.id);result.push(await this.view(tx,scoped,await tx.academyLiveClass.findUnique({where:{trainingSessionId:row.id}})));}
+      for(const row of rows){const context=sessionEvidence(row.evidence).trainingStandardContext;if(!context||typeof context!=='object'||Array.isArray(context)||context.environment!=='ONLINE'||!row.trainingStageId||!ids.has(row.trainingStageId)||row.tripId||row.vesselId||row.facilityOrSiteId)continue;const scoped=await this.scope(tx,actorId,row.id);result.push(await this.view(tx,scoped,await tx.academyLiveClass.findUnique({where:{trainingSessionId:row.id}})));}
       return{enrollmentId,sessions:result};
     });
   }
@@ -123,7 +127,7 @@ export class AcademyLiveService {
       const candidates=await tx.trainingSession.findMany({where:{...(enrollmentId?{trainingRecord:{enrollmentId}}:{}),...(admin?{}:{OR:[{trainingRecord:{enrollment:{centerOrganizationId:{in:centerIds}}}},...(instructor?[{instructorAccountId:actorId,trainingRecord:{enrollment:{centerOrganizationId:{in:instructorCenterIds}}}}]:[])]})},include:graph,orderBy:{startsAt:'desc'},take:50});
       const stages=await tx.trainingStage.findMany({where:{id:{in:candidates.map(row=>row.trainingStageId).filter((id):id is string=>Boolean(id))},deliveryMode:{in:['ONLINE','BLENDED']}},select:{id:true}}),online=new Set(stages.map(row=>row.id));
       const sessions=[];
-      for(const session of candidates){if(!session.trainingStageId||!online.has(session.trainingStageId)||session.tripId||session.vesselId||session.facilityOrSiteId)continue;const live=await tx.academyLiveClass.findUnique({where:{trainingSessionId:session.id},select:{id:true,topic:true,state:true,revision:true}});sessions.push({trainingSessionId:session.id,enrollmentId:session.trainingRecord.enrollmentId,courseCode:session.trainingRecord.enrollment.courseCode,startsAt:session.startsAt,endsAt:session.endsAt,status:session.status,updatedAt:session.updatedAt,classId:live?.id??null,topic:live?.topic??null,classState:live?.state??'UNPLANNED',revision:live?.revision??null});}
+      for(const session of candidates){const context=sessionEvidence(session.evidence).trainingStandardContext;if(!context||typeof context!=='object'||Array.isArray(context)||context.environment!=='ONLINE'||!session.trainingStageId||!online.has(session.trainingStageId)||session.tripId||session.vesselId||session.facilityOrSiteId)continue;const live=await tx.academyLiveClass.findUnique({where:{trainingSessionId:session.id},select:{id:true,topic:true,state:true,revision:true}});sessions.push({trainingSessionId:session.id,enrollmentId:session.trainingRecord.enrollmentId,courseCode:session.trainingRecord.enrollment.courseCode,startsAt:session.startsAt,endsAt:session.endsAt,status:session.status,updatedAt:session.updatedAt,classId:live?.id??null,topic:live?.topic??null,classState:live?.state??'UNPLANNED',revision:live?.revision??null});}
       return{sessions};
     });
   }

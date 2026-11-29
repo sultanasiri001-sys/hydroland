@@ -70,3 +70,40 @@ await world(async w => {
   holding = false; await w.until(() => w.has('academy-tab-LIVE'), 'fresh focused academy'); await w.press('academy-tab-LIVE'); await w.until(() => w.has('academy-live-join-session-one'), 'current focused live action'); await w.press('academy-live-join-session-one'); await w.until(() => w.opened.length === 1, 'foreground focused Zoom join'); assert.equal(w.opened[0], 'https://example.zoom.us/j/123');
 });
 console.log('PASS native blur and refocus discard delayed Zoom handoff; current focused join remains usable');
+for (const environment of ['ONLINE', 'CLASSROOM', 'SURFACE', 'OPEN_WATER']) {
+ const w = await productWorld(); try {
+   w.fixture.data.profile.roleAssignments.push({id: 'operational-instructor', role: 'INSTRUCTOR', status: 'ACTIVE'}); let payload;
+   const profile = {id: 'approved-operational-profile', profile: {agencyCode: 'NEW_AGENCY', programCode: 'NEW_PROGRAM', level: 'FIRST', edition: 'REVIEWED_1', requirements: {minimumAge: 18, minimumCompletedSessions: 1, minimumOpenWaterDives: 0, minimumOpenWaterMinutes: 0, requiredSkillCodes: ['NEW_PRACTICAL'], requiredFormCodes: [], supervision: [{environment, minimumAge: 18, maximumAge: 120, studentsPerInstructor: 1}]}}};
+   w.setHandler((route, init, next) => {
+     if (route === '/training/professional/me/assignments') return response([{enrollmentId, courseCode: 'NEW_PROGRAM', status: 'ACTIVE', student: {displayName: 'Current learner'}}]);
+     if (route.endsWith('/' + enrollmentId + '/plan')) return response({enrollmentId, courseCode: 'NEW_PROGRAM', enrollmentStatus: 'ACTIVE', record: {updatedAt: '2026-11-29T00:00:00.000Z', progressPercent: 0}, stages: [], canEdit: false, canComplete: false});
+     if (route.endsWith('/' + enrollmentId + '/standard-options')) return response({enrollmentId, updatedAt: '2026-11-29T00:00:00.000Z', profiles: [profile], binding: payload ? {profileId: profile.id, ...profile.profile} : null, canSelect: !payload});
+     if (route.endsWith('/' + enrollmentId + '/standard') && init.method === 'POST') {payload = JSON.parse(init.body); return response({enrollmentId});}
+     return next();
+   });
+   await w.login(); await w.mount('app/training.tsx'); await w.press('training-tab-PROFESSIONAL'); await w.until(() => w.has('professional-plan-' + enrollmentId), 'current assigned plan'); await w.press('professional-plan-' + enrollmentId); await w.until(() => w.has('standard-profile-' + profile.id), 'reviewed source options'); await w.press('standard-profile-' + profile.id); await w.press('standard-environment-' + environment); await w.input('standard-reason', 'Bind the current independently reviewed source'); await w.toggle('standard-reviewed', true);
+   if (environment === 'OPEN_WATER') {assert.equal(w.has('standard-depth'), true); assert.equal(w.find('standard-bind', 'Pressable').props.disabled, true); await w.input('standard-depth', '8');} else {assert.equal(w.has('standard-depth'), false); assert.ok(!w.text().includes('غوصات المياه المفتوحة'));}
+   await w.press('standard-bind'); await w.until(() => payload, 'canonical context binding'); assert.equal(payload.environment, environment); assert.equal(payload.profileId, profile.id); if (environment === 'OPEN_WATER') assert.equal(payload.plannedMaximumDepthMetres, 8); else assert.equal(Object.hasOwn(payload, 'plannedMaximumDepthMetres'), false);
+   assert.ok(!w.calls.some(call => call.route.includes('/skills/') || call.route.endsWith('/complete') || call.route.includes('certificate-recommendation')));
+ } finally {await w.close();}
+}
+console.log('PASS native reviewed ONLINE/CLASSROOM/SURFACE omit depth; water context still requires explicit actual depth');
+{
+ const w = await productWorld(); try {
+  w.fixture.data.profile.roleAssignments.push({id: 'pending-class-instructor', role: 'INSTRUCTOR', status: 'ACTIVE'}); let pending = true;
+  w.setHandler((route, init, next) => {
+    if (route === '/training/professional/me/assignments') return response([{enrollmentId, courseCode: 'CURRENT_ONLINE', status: 'ACTIVE', student: {displayName: 'Current learner'}}]);
+    if (route.endsWith('/' + enrollmentId + '/plan')) return response({enrollmentId, courseCode: 'CURRENT_ONLINE', enrollmentStatus: 'ACTIVE', record: {updatedAt: '2026-11-29T00:00:00.000Z'}, stages: [], canEdit: false, canComplete: false});
+    if (route.endsWith('/' + enrollmentId + '/standard-options')) return response({enrollmentId, profiles: [], canSelect: false});
+    if (route === '/training/academy/assessments/professional/enrollments/' + enrollmentId + '/progress') return response({enrollmentId, exams: [], practicals: [], lessonProgress: {acknowledged: 1, total: 1}});
+    if (route === '/training/academy/live/configuration') return response({configured: true, operationallyAuthorized: true});
+    if (route === '/training/academy/live/enrollments/' + enrollmentId + '/sessions') return response({enrollmentId, sessions: [{id: 'class-one', trainingSessionId: 'session-one', topic: 'Current online source', startsAt: '2030-12-12T10:00:00.000Z', endsAt: '2030-12-12T11:00:00.000Z', state: 'PLANNED', revision: 1, canManage: true, canJoin: false, pendingOperationState: pending ? 'RESERVED' : null, reconciliationRequired: pending}]});
+    return next();
+  });
+  await w.login(); await w.mount('app/training.tsx'); await w.press('training-tab-PROFESSIONAL'); await w.until(() => w.has('professional-plan-' + enrollmentId), 'current assigned plan'); await w.press('professional-plan-' + enrollmentId); await w.until(() => w.has('academy-live-reconciliation'), 'pending provider recovery explanation');
+  for (const operation of ['plan', 'provision', 'sync', 'cancel']) assert.equal(w.has('academy-live-' + operation), false);
+  assert.ok(!w.calls.some(call => call.init.method === 'POST' && call.route.includes('/training/academy/live/')));
+  pending = false; await w.blur(); await w.focus(); await w.until(() => w.has('academy-live-provision'), 'fresh source can provision after current read'); assert.equal(w.find('academy-live-provision', 'Pressable').props.disabled, true); await w.toggle('academy-live-reviewed', true); assert.equal(w.find('academy-live-provision', 'Pressable').props.disabled, false);
+ } finally {await w.close();}
+}
+console.log('PASS native PLANNED+RESERVED blocks all provider writes; fresh current plan retains explicit confirmation');
