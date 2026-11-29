@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {apiDomain} from './product-admin-domain.mjs';
+import {act, deferred, productWorld, response} from './product-test-runtime.mjs';
+const library = apiDomain('document-forms/contract-library.domain'), contracts = apiDomain('document-forms/cooperation-contract.domain');
+const seed = library('starterContracts')[1], digest = 'sha256:' + 'a'.repeat(64), at = '2026-11-29T12:00:00.000Z';
+let passed = 0;
+async function check(name, fn) {const w = await productWorld(); try {await fn(w); passed++; console.log('PASS', name);} finally {await w.close();}}
+const writes = w => w.calls.filter(call => call.route.startsWith('/contracts/library') && ['POST', 'PUT'].includes(call.init.method));
+function fixture(w, {state = 'DRAFT', internal = true} = {}) {
+  const data = {row: {id: 'template-1', code: seed.code, titleAr: seed.titleAr, titleEn: seed.titleEn, version: 2, state, contentHash: digest, content: seed.content, capabilities: internal ? {edit: true, submit: state === 'DRAFT', history: true, legalReview: state === 'IN_REVIEW', internalApprove: state === 'IN_REVIEW', publish: false} : {}, reviews: {}, integration: {}, changeReason: 'Synthetic native test', createdAt: at}, owner: {canManage: true, active: false, revision: null, scope: 'INTERNAL_DRAFT_PREPARATION_ONLY', account: {name: 'Synthetic owner'}}, copyLost: false};
+  w.setHandler((route, init, next) => {
+    if (!route.startsWith('/contracts/library')) return next();
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (!init.method || init.method === 'GET') {
+      if (route.endsWith('/workspace')) return response({internal, canCreate: internal, canInitialize: internal, owner: internal, ownerDepartmentResponsibility: internal ? data.owner : null});
+      if (route === '/contracts/library') return response({items: [data.row], total: 1});
+      if (route.endsWith('/history')) return response({items: [data.row, {...data.row, id: 'template-old', version: 1, state: 'SUPERSEDED', capabilities: {history: true}}]});
+      if (route.endsWith('/events')) return response({items: [{action: 'CONTRACT_TEMPLATE_REVISED', occurredAt: at, metadata: {reason: 'Synthetic prior reason', version: 2, contentHash: digest}}]});
+      return response(data.row);
+    }
+    if (route.endsWith('/initialize')) {assert.deepEqual(body, {reviewed: true}); return response({created: 0});}
+    if (route.endsWith('/owner-responsibility')) {contracts('contractKeys', body, ['action', 'expectedRevision', 'reason', 'reference', 'reviewed', 'acknowledgeCombinedApproval', 'scope']); assert.equal(body.scope, data.owner.scope); assert.equal(body.expectedRevision, data.owner.revision); assert.equal(body.reviewed, true); assert.equal(body.acknowledgeCombinedApproval, true); data.owner = {...data.owner, active: body.action === 'ASSIGN', revision: '00000000-0000-4000-8000-000000000001'}; return response(data.owner);}
+    if (route.endsWith('/copy') || route.endsWith('/revise')) {contracts('contractKeys', body, ['expectedVersion', 'expectedContentHash', 'titleAr', 'titleEn', 'clauses', 'usageNotes', 'reason']); contracts('assertContractRevision', body, data.row); const edited = library('editLibraryContent', {titleAr: body.titleAr, titleEn: body.titleEn, clauses: body.clauses, usageNotes: body.usageNotes}, data.row.content); if (data.copyLost) return response({}, 503); data.row = {...data.row, id: 'template-2', version: 3, ...edited, state: 'DRAFT', capabilities: {edit: true, history: true, submit: true}, reviews: {}}; return response(data.row);}
+    if (route.endsWith('/decision')) {contracts('contractKeys', body, ['expectedVersion', 'expectedContentHash', 'action', 'reason', 'reference', 'reviewed']); contracts('assertContractRevision', body, data.row); assert.equal(body.reviewed, true); if (body.action === 'SUBMIT') data.row = {...data.row, state: 'IN_REVIEW', capabilities: {history: true, edit: true, internalApprove: true, publish: false}}; return response(data.row);}
+    return response({}, 404);
+  }); return data;
+}
+async function open(w, params = {}) {await w.login(); await w.mount('app/contract-library.tsx', params); if (!params.templateId) {await w.until(() => w.has('library-open-template-1')); await w.press('library-open-template-1');} await w.until(() => w.has('library-detail'));}
+await check('native clauses produce a new version using the actual library edit domain and exact version pin', async w => {
+  fixture(w); await open(w); await w.press('library-edit'); await w.input('library-clause-0', 'A synthetic updated clause requiring an independent review.'); await w.press('library-clause-add'); await w.input('library-clause-' + seed.content.clauses.length, 'An additional synthetic clause.'); await w.input('library-edit-reason', 'Update the reviewed contract wording'); await w.toggle('library-edit-confirm', true); await w.press('library-edit-save'); const body = JSON.parse(writes(w).find(call => call.route.endsWith('/revise')).init.body); assert.equal(body.expectedVersion, 2); assert.equal(body.expectedContentHash, digest); assert.equal(body.clauses.length, seed.content.clauses.length + 1); assert.equal(body.clauses[0], 'A synthetic updated clause requiring an independent review.'); assert.ok(!('category' in body)); assert.ok(!('legalReview' in body)); await w.until(() => w.has('library-detail'));
+});
+await check('server capabilities control review decisions; approval for drafts never becomes independent legal publication', async w => {
+  fixture(w, {state: 'IN_REVIEW'}); await open(w); assert.ok(!w.has('library-decision-PUBLISH')); await w.press('library-decision-INTERNAL_APPROVAL'); await w.input('library-decision-reason', 'Review only the internal draft wording'); await w.toggle('library-decision-confirm', true); assert.equal(w.find('library-decision-save', 'Pressable').props.disabled, true); await w.input('library-decision-reference', 'OWNER-QA-01'); assert.equal(w.find('library-decision-confirm', 'Switch').props.value, false); await w.toggle('library-decision-confirm', true); await w.press('library-decision-save'); const body = JSON.parse(writes(w).at(-1).init.body); assert.equal(body.action, 'INTERNAL_APPROVAL'); assert.equal(body.expectedContentHash, digest); assert.ok(!('temporaryOwnerReview' in body));
+});
+await check('changing authority or review state before decision blocks the write even when content hash is unchanged', async w => {
+  const data = fixture(w); await open(w); await w.press('library-decision-SUBMIT'); await w.input('library-decision-reason', 'Submit this template for review'); await w.toggle('library-decision-confirm', true); data.row = {...data.row, state: 'IN_REVIEW', capabilities: {history: true, submit: false}}; await w.press('library-decision-save'); assert.equal(writes(w).length, 0); await w.until(() => !w.has('library-decision-SUBMIT'));
+});
+await check('lost copy response cannot create a second version or silently mutate the pending draft', async w => {
+  const data = fixture(w); data.copyLost = true; await open(w); await w.press('library-copy'); await w.input('library-edit-reason', 'Prepare a separate synthetic draft'); await w.toggle('library-edit-confirm', true); await w.press('library-edit-save'); assert.ok(w.has('library-edit-uncertain')); assert.equal(w.find('library-edit-save', 'Pressable').props.disabled, true); assert.equal(w.find('library-edit-ar', 'TextInput').props.editable, false); assert.equal(writes(w).filter(call => call.route.endsWith('/copy')).length, 1);
+});
+await check('owner assignment needs both explicit acknowledgements and the exact current scope and revision', async w => {
+  fixture(w); await w.login(); await w.mount('app/contract-library.tsx'); await w.until(() => w.has('library-owner-save')); await w.input('library-owner-reason', 'Internal preparation responsibility'); await w.input('library-owner-reference', 'SYNTHETIC-OWNER-REF'); await w.toggle('library-owner-reviewed', true); assert.equal(w.find('library-owner-save', 'Pressable').props.disabled, true); await w.toggle('library-owner-combined', true); await w.press('library-owner-save'); const body = JSON.parse(writes(w).at(-1).init.body); assert.equal(body.action, 'ASSIGN'); assert.equal(body.expectedRevision, null); assert.equal(body.scope, 'INTERNAL_DRAFT_PREPARATION_ONLY'); assert.ok(!('roles' in body));
+});
+await check('library filter and history preserve current contracts while a published reader has no internal write UI', async w => {
+  fixture(w, {state: 'PUBLISHED', internal: false}); await w.login(); await w.mount('app/contract-library.tsx'); await w.until(() => w.has('library-open-template-1')); await w.input('library-search', 'contract'); await w.press('library-category-EMPLOYMENT'); await w.press('library-state-PUBLISHED'); await w.press('library-filter'); await w.until(() => w.calls.some(call => call.query === '?q=contract&category=EMPLOYMENT&state=PUBLISHED')); await w.press('library-open-template-1'); await w.until(() => w.has('library-detail')); assert.ok(!w.has('library-edit')); assert.ok(!w.has('library-copy')); assert.ok(!w.has('library-history-toggle')); assert.ok(!w.has('library-owner-save')); assert.equal(writes(w).length, 0);
+});
+await check('template deep link reaches the actual record and private late results never survive logout', async w => {
+  fixture(w); await open(w, {templateId: 'template-1'}); assert.ok(w.calls.some(call => call.route === '/contracts/library/template-1')); const gate = deferred(); w.setHandler((route, init, next) => route === '/contracts/library/template-1' ? gate.promise : next()); await w.press('library-detail-refresh'); await act(async () => w.load('src/session.ts').clearSession()); gate.resolve(response({id: 'template-private', titleAr: 'PRIVATE LATE CLAUSE'})); await w.settle(); assert.ok(!w.text().includes('PRIVATE LATE CLAUSE'));
+});
+console.log(`Native contract library: ${passed}/${passed} PASS (actual contract input domains and rendered native screens; no real publication, human review or authority change).`);

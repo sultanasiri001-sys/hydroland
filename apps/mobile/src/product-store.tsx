@@ -9,6 +9,7 @@ import {StoreKind, storeApi} from './product-store-client';
 import {cartLine, CartLine} from './product-store-contract';
 import {StoreOrder} from './product-store-order';
 import {StoreProvider} from './product-store-provider';
+import {StoreAdmin} from './product-store-admin';
 import {StoreRentals} from './product-store-rentals';
 import {StoreRewards} from './product-store-rewards';
 import {WorkflowForm} from './product-workflow-form';
@@ -48,6 +49,7 @@ function StoreWorkspace() {
   return <><Choices testID="store-tab" label={t('أقسام المتجر', 'Store sections')} value={tab} options={[
     {value: 'CATALOG', label: t('العروض', 'Offers')}, {value: 'CART', label: t('السلة', 'Cart') + ' (' + cart.length + ')'}, {value: 'ORDERS', label: t('طلباتي', 'My orders')}, {value: 'RENTALS', label: t('التأجير', 'Rentals')}, {value: 'REWARDS', label: t('الولاء', 'Rewards')}, {value: 'DIRECTORY', label: t('المراكز', 'Centers')},
     ...(roles(profile).includes('DIVE_CENTER') ? [{value: 'PROVIDER', label: t('إدارة المتجر', 'Manage store')}] : []),
+    ...(roles(profile).includes('ADMIN') ? [{value: 'ADMIN', label: t('متجر المنصة', 'Platform store')}] : []),
   ]} onChange={setTab}/>
     {tab === 'CATALOG' ? <><Choices testID="store-kind" label={t('نوع العرض', 'Offer type')} value={kind} options={[{value: 'GOODS', label: t('السلع', 'Goods')}, {value: 'TRIP', label: t('الرحلات', 'Trips')}, {value: 'COURSE', label: t('الدورات', 'Courses')}, {value: 'RENTAL', label: t('تأجير المعدات', 'Equipment rental')}]} onChange={value => setKind(value as StoreKind)}/><StoreCatalog key={kind} kind={kind} locked={Boolean(pending)} add={line => {if (cart.length >= 50 && !cart.some(item => item.key === line.key)) throw new Error(t('الحد الأقصى ٥٠ عرضًا في الطلب.', 'An order supports up to 50 offers.')); setCart(previous => [...previous.filter(item => item.key !== line.key), line]); setConfirmed(false);}}/></> : null}
     {tab === 'CART' ? !profile ? <SignIn returnTo="/store"/> : <Card title={t('راجع سلتك', 'Review your cart')}>
@@ -62,6 +64,7 @@ function StoreWorkspace() {
     {tab === 'RENTALS' ? profile ? <StoreRentals/> : <SignIn returnTo="/store"/> : null}
     {tab === 'REWARDS' ? profile ? <StoreRewards/> : <SignIn returnTo="/store"/> : null}
     {tab === 'PROVIDER' && profile && roles(profile).includes('DIVE_CENTER') ? <StoreProvider/> : null}
+    {tab === 'ADMIN' && profile && roles(profile).includes('ADMIN') ? <StoreAdmin/> : null}
     {tab === 'DIRECTORY' ? <StoreDirectory/> : null}
   </>;
 }

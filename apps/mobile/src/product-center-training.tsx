@@ -26,7 +26,7 @@ function TrainingWorkspace() {
   ];
   const [selected, setSelected] = useState(tabs[0]?.value || '');
   if (!tabs.length) return <Card><Paragraph>{t('لا تتوفر صلاحية إدارة التدريب أو مراجعته لحسابك الحالي.', 'Your current account has no center training or reviewer role.')}</Paragraph></Card>;
-  return <><Choices testID="center-training-view" label={t('مساحة التدريب', 'Training workspace')} value={selected} options={tabs} onChange={setSelected}/>
+  return <>{available.includes('DIVE_CENTER') ? <Button testID="center-training-offers" kind="quiet" label={t('عروض الدورات والأسعار والتسجيل', 'Course offers, pricing and enrollment')} onPress={() => router.push('/provider-courses')}/> : null}<Choices testID="center-training-view" label={t('مساحة التدريب', 'Training workspace')} value={selected} options={tabs} onChange={setSelected}/>
     {selected === 'ASSIGNMENTS' ? <Assignments/> : selected === 'STANDARDS' ? <Standards reviewer={reviewer}/> : <Certificates/>}</>;
 }
 function Assignments() {

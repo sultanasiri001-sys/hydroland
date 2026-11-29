@@ -1,34 +1,21 @@
 import {useState} from 'react';
 import {randomUUID} from 'expo-crypto';
 import {useProduct} from './product-context';
-import {useProductResource} from './product-hooks';
-import {date, integer, money, moneyInput, object, Row, rows, text} from './product-model';
+import {useProductAction, useProductResource} from './product-hooks';
+import {date, integer, money, object, rows, text} from './product-model';
 import {Facts, State} from './product-record-ui';
 import {Button, Card, Choices, Field, Notice, Paragraph, Resource} from './product-ui';
 import {storeApi} from './product-store-client';
 import {isoDay, WorkflowField, WorkflowForm} from './product-workflow-form';
 import {saudiDateTime} from './product-store-contract';
+import {ManagedCatalog} from './product-store-catalog';
+import {orderCsv} from './product-store-catalog-model';
+import {sharePrivateBytes} from './product-native-files';
 
 export function StoreProvider() {
   const {t} = useProduct(), [tab, setTab] = useState('CATALOG');
   return <><Choices testID="provider-tab" label={t('إدارة المركز', 'Center management')} value={tab} onChange={setTab} options={[{value: 'CATALOG', label: t('الأصناف', 'Products')}, {value: 'INVENTORY', label: t('المخزون', 'Inventory')}, {value: 'FULFILLMENT', label: t('تجهيز الطلبات', 'Fulfillment')}, {value: 'RETURNS', label: t('المرتجعات', 'Returns')}, {value: 'FEEDBACK', label: t('الأسئلة والتقييمات', 'Questions and reviews')}, {value: 'STOREFRONT', label: t('صفحة المركز', 'Center page')}, {value: 'REPORTS', label: t('تقرير الطلبات', 'Order report')}]}/>
-    {tab === 'CATALOG' ? <ProviderCatalog/> : tab === 'INVENTORY' ? <ProviderInventory/> : tab === 'FULFILLMENT' ? <ProviderFulfillment/> : tab === 'RETURNS' ? <ProviderReturns/> : tab === 'FEEDBACK' ? <ProviderFeedback/> : tab === 'STOREFRONT' ? <ProviderStorefront/> : <ProviderReport/>}
-  </>;
-}
-function ProviderCatalog() {
-  const {t, locale} = useProduct(), data = useProductResource(signal => storeApi.providerCatalog(signal)), [edit, setEdit] = useState<Row | null | undefined>(undefined);
-  return <Resource {...data} retry={() => void data.refresh()}>{data.data ? <><Paragraph>{text(object(data.data.organization).displayName)}</Paragraph><Button testID="provider-product-new" label={t('إضافة صنف', 'Add product')} onPress={() => setEdit(null)}/>
-    {rows(data.data.products).map(row => <Card key={text(row.id)} title={text(row.nameAr)}><State value={row.status}/><Facts items={[[t('الرمز', 'SKU'), row.sku], [t('السعر', 'Price'), money(row.priceMinor, row.currency, locale)], [t('المخزون', 'Stock'), row.stockQuantity]]}/><Button testID={'provider-product-edit-' + row.id} label={t('تعديل الصنف', 'Edit product')} onPress={() => setEdit(row)}/></Card>)}
-    {edit !== undefined ? <ProductEditor key={text(edit?.id, 'new')} row={edit} reload={() => {setEdit(undefined); void data.refresh();}}/> : null}
-  </> : null}</Resource>;
-}
-function ProductEditor({row, reload}: {row: Row | null; reload: () => void}) {
-  const {t} = useProduct(), [requestId] = useState(randomUUID);
-  return <><WorkflowForm testID="provider-product" title={row ? t('تعديل العرض الحالي', 'Edit current offer') : t('عرض جديد', 'New offer')} label={t('حفظ العرض', 'Save offer')} fields={[
-    {name: 'sku', label: t('رمز الصنف', 'SKU'), value: text(row?.sku, ''), maxLength: 80}, {name: 'nameAr', label: t('اسم الصنف', 'Product name'), value: text(row?.nameAr, ''), maxLength: 240}, {name: 'description', label: t('الوصف', 'Description'), value: text(row?.description, ''), multiline: true, optional: true, maxLength: 4000},
-    {name: 'kind', label: t('نوع الصنف', 'Product type'), value: text(row?.kind, 'GOODS'), options: [{value: 'GOODS', label: t('سلعة', 'Goods')}, {value: 'SERVICE', label: t('خدمة', 'Service')}]}, {name: 'price', label: t('السعر بالريال', 'Price in SAR'), value: row ? String(Number(row.priceMinor) / 100) : '', keyboard: 'decimal-pad'}, {name: 'stock', label: t('المخزون', 'Stock'), value: text(row?.stockQuantity, '0'), keyboard: 'numeric'}, {name: 'status', label: t('حالة النشر', 'Publication status'), value: text(row?.status, 'DRAFT'), options: [{value: 'DRAFT', label: t('مسودة', 'Draft')}, {value: 'ACTIVE', label: t('منشور', 'Active')}, {value: 'INACTIVE', label: t('موقوف', 'Inactive')}]},
-  ]} build={v => ({sku: (v.sku ?? '').trim(), nameAr: (v.nameAr ?? '').trim(), description: (v.description ?? '').trim(), kind: v.kind, priceMinor: moneyInput(v.price ?? ''), stockQuantity: integer(v.stock ?? '', 0, 2147483647), status: v.status, ...(row ? {expectedUpdatedAt: row.updatedAt} : {requestId})})} submit={body => storeApi.providerProduct(body, row ? text(row.id) : undefined)} reload={reload}/>
-    {row ? <WorkflowForm testID="provider-product-remove" title={t('إيقاف العرض أو حذفه وفق ارتباطاته', 'Retire or remove the offer according to its records')} label={t('طلب حذف العرض', 'Request offer removal')} build={() => ({expectedUpdatedAt: row.updatedAt})} submit={body => storeApi.providerProductStatus(text(row.id), body, true)} reload={reload}/> : null}
+    {tab === 'CATALOG' ? <ManagedCatalog mode="provider"/> : tab === 'INVENTORY' ? <ProviderInventory/> : tab === 'FULFILLMENT' ? <ProviderFulfillment/> : tab === 'RETURNS' ? <ProviderReturns/> : tab === 'FEEDBACK' ? <ProviderFeedback/> : tab === 'STOREFRONT' ? <ProviderStorefront/> : <ProviderReport/>}
   </>;
 }
 function ProviderInventory() {
@@ -66,8 +53,8 @@ function ProviderStorefront() {
   return <Resource {...data} retry={() => void data.refresh()}>{data.data ? <WorkflowForm key={text(data.data.revision, 'new')} testID="provider-storefront" label={t('حفظ صفحة المركز', 'Save center page')} fields={fields} build={v => {const faqs = Array.from({length: count}, (_, i) => ({question: (v['q' + i] ?? '').trim(), answer: (v['a' + i] ?? '').trim()})).filter(row => row.question || row.answer); if (faqs.some(row => !row.question || !row.answer)) throw new Error(t('أكمل السؤال والإجابة معًا.', 'Complete both question and answer.')); return {description: (v.description ?? '').trim(), hours: (v.hours ?? '').trim(), published: v.published === 'true', revision: data.data!.revision, faqs};}} submit={body => storeApi.saveStorefront(body)} reload={() => void data.refresh()}/> : null}</Resource>;
 }
 function ProviderReport() {
-  const {t, locale} = useProduct(), [from, setFrom] = useState(''), [to, setTo] = useState(''), [range, setRange] = useState({from: '', to: ''});
+  const {t, locale, authKey, current} = useProduct(), action = useProductAction(), [from, setFrom] = useState(''), [to, setTo] = useState(''), [range, setRange] = useState({from: '', to: ''});
   const [error, setError] = useState('');
   const data = useProductResource(signal => storeApi.orderReport(range.from, range.to, signal), [range.from, range.to]);
-  return <><Field testID="provider-report-from" label={t('من YYYY-MM-DD', 'From YYYY-MM-DD')} value={from} onChange={setFrom}/><Field testID="provider-report-to" label={t('إلى YYYY-MM-DD', 'To YYYY-MM-DD')} value={to} onChange={setTo}/><Button testID="provider-report-filter" label={t('عرض التقرير', 'Show report')} onPress={() => {try {const next = {from: from ? isoDay(from) : '', to: to ? isoDay(to) : ''}; if (next.from && next.to && next.from > next.to) throw new Error(t('تاريخ البداية بعد النهاية.', 'The start date is after the end date.')); setError(''); if (next.from === range.from && next.to === range.to) void data.refresh(); else setRange(next);} catch (e) {setError(e instanceof Error ? e.message : t('تحقق من المدة.', 'Check the date range.'));}}}/><Notice error={error}/><Resource {...data} retry={() => void data.refresh()}>{rows(data.data).map(row => <Card key={text(row.id)}><Facts items={[[t('الطلب', 'Order'), row.id], [t('التاريخ', 'Date'), date(row.createdAt, locale)], [t('إجمالي المركز', 'Center total'), money(row.totalMinor, row.currency, locale)]]}/><State value={row.status}/></Card>)}</Resource></>;
+  return <><Field testID="provider-report-from" label={t('من YYYY-MM-DD', 'From YYYY-MM-DD')} value={from} onChange={setFrom}/><Field testID="provider-report-to" label={t('إلى YYYY-MM-DD', 'To YYYY-MM-DD')} value={to} onChange={setTo}/><Button testID="provider-report-filter" label={t('عرض التقرير', 'Show report')} onPress={() => {try {const next = {from: from ? isoDay(from) : '', to: to ? isoDay(to) : ''}; if (next.from && next.to && next.from > next.to) throw new Error(t('تاريخ البداية بعد النهاية.', 'The start date is after the end date.')); setError(''); if (next.from === range.from && next.to === range.to) void data.refresh(); else setRange(next);} catch (e) {setError(e instanceof Error ? e.message : t('تحقق من المدة.', 'Check the date range.'));}}}/><Notice error={error || action.error}/><Paragraph>{t('يعرض أحدث ٢٠٠ طلب في المدة المحددة وقيمة بنود مركزك فقط؛ قيمة الطلب ليست إثبات تحصيل.', 'Shows the latest 200 orders in the selected range and your center’s line values only; order value is not collection evidence.')}</Paragraph><Button testID="provider-report-export" kind="quiet" disabled={!data.data || data.loading || from !== range.from || to !== range.to || Boolean(error)} busy={action.busy} label={t('تصدير التقرير المعروض CSV', 'Export displayed report as CSV')} onPress={() => void action.run(() => sharePrivateBytes(new TextEncoder().encode(orderCsv(rows(data.data))), 'csv', () => current(authKey)), '')}/><Resource {...data} retry={() => void data.refresh()}>{rows(data.data).map(row => <Card key={text(row.id)}><Facts items={[[t('الطلب', 'Order'), row.id], [t('التاريخ', 'Date'), date(row.createdAt, locale)], [t('إجمالي المركز', 'Center total'), money(row.totalMinor, row.currency, locale)]]}/><State value={row.status}/></Card>)}</Resource></>;
 }

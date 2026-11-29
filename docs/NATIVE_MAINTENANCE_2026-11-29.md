@@ -1,0 +1,13 @@
+# Native maintenance work orders
+
+Route: `/maintenance?organizationId=<authorized organization>&orderId=<work order>`. Organization selection comes only from `/maintenance/organizations`; a foreign organization deep link does not trigger a workspace read. Root integration owns navigation registration.
+
+The screen uses the original maintenance workspace and order contracts for corrective/preventive requests; approve/reject/schedule/start; original parts attachment and return reconciliation; execution and independent inspection; close/reopen; preventive plan creation and revisioned activation/suspension. The server remains responsible for current appointments, calendar conflicts, original parts balances, approved document versions, independent people, and final transitions. Center or marine inspection is not represented as completed work-order maintenance.
+
+Current server action capabilities determine visible forms. Every order mutation sends the current revision and a request reference. The schedule validates distinct person identities, not merely different accounts. Optional documents are selected from the organization's original approved sources with exact ID/version/hash. Completion posts to `complete`, not `close`, and never supplies an invented result state or total cost. Parts cost comes from the source ledger. A passport link uses `/asset-passports?kind=EQUIPMENT|MARINE&sourceId=`.
+
+`OperationsForm` builds on the existing confirmed, locked workflow form and fences a pending callback after background/unmount. A background transition destroys confirmation; an attempted write stays locked until the user reads the current record. The UI never automatically retries a write.
+
+Verification: `product-maintenance.test.mjs` **13/13 PASS**, including all ten order actions, original source pins, independent technician/inspector identity, stale revision, no automatic retry, background during authorization, account logout, and checked-in source validation of changed document and unavailable parts evidence. Mobile TypeScript passed. Tests use real React, isolated authenticated loopback HTTP, and checked-in API parsers/capability functions; ORM boundaries are synthetic. No real database maintenance transaction, asset condition, stock movement, production message, or physical-device acceptance is claimed.
+
+Initial synthetic UI selector: `maintenance-workspace-loaded`, after selecting an organization from `maintenance-organization-<id>`. Full contract examples are in the behavior suite. Workspace limits are those of the existing API (100 latest orders, 300 assets/plans/participants, 100 source documents/issues); authorized `orderId` can read a scoped order directly after the organization has been selected.

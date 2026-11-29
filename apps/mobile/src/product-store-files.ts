@@ -2,6 +2,19 @@ import * as DocumentPicker from 'expo-document-picker';
 import {File, Paths} from 'expo-file-system';
 import {SessionChangedError} from './session';
 
+export async function pickCatalogCsv(current: () => boolean) {
+  if (!current()) throw new SessionChangedError();
+  const selected = await DocumentPicker.getDocumentAsync({type: ['text/csv', 'text/comma-separated-values', 'text/plain', 'application/csv'], multiple: false, copyToCacheDirectory: true});
+  if (selected.canceled || !selected.assets[0]) return null;
+  const asset = selected.assets[0], file = new File(asset.uri);
+  try {
+    if (!current()) throw new SessionChangedError();
+    if (!file.exists || file.size < 1 || file.size > 2 * 1024 * 1024 || !asset.name.toLowerCase().endsWith('.csv')) throw new Error('اختر CSV بحد أقصى ٢ ميغابايت. / Choose a CSV up to 2 MB.');
+    const bytes = await file.bytes(); if (!current()) throw new SessionChangedError();
+    return new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+  } finally {if (asset.uri.startsWith(Paths.cache.uri) && file.exists) file.delete();}
+}
+
 export async function withDamagePdf<T>(amountMinor: number, kind: string, current: () => boolean, upload: (body: FormData) => Promise<T>) {
   const requireCurrent = () => {if (!current()) throw new SessionChangedError();};
   requireCurrent();

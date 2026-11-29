@@ -56,6 +56,21 @@ await check('navigation rejects external destinations and token-bearing queries'
   assert.equal(safe('/documents?documentId=doc%2F1&organizationId=org%26x'), '/documents?organizationId=org%26x&documentId=doc%2F1');
   assert.equal(safe('/documents?documentId=doc%2F1'), '/documents?documentId=doc%2F1');
   assert.equal(safe('/research'), '/research');
+  assert.equal(safe('/marketing?campaignId=campaign%2F1'), '/marketing?campaignId=campaign%2F1');
+  assert.equal(safe('/customer-service?caseId=case%2F1'), '/customer-service?caseId=case%2F1');
+  assert.equal(safe('/technology?view=AGENT_ACCESS&requestId=req%2F1'), '/technology?requestId=req%2F1&view=AGENT_ACCESS');
+  for (const route of ['/technology?view=ADMIN', '/technology?view=REQUESTS&view=AGENT_ACCESS', '/marketing?actorId=owner', '/customer-service?caseId=case1&token=x']) assert.equal(safe(route), '/');
+  assert.equal(safe('/agents?taskId=t1&view=REVIEWS'), '/agents?view=REVIEWS&taskId=t1');
+  assert.equal(safe('/administrative-affairs?recordId=r1&workspace=EVIDENCE&organizationId=o1'), '/administrative-affairs?organizationId=o1&recordId=r1&workspace=EVIDENCE');
+  assert.equal(safe('/procurement-lab?view=SIMULATION&sessionId=s1'), '/procurement-lab?sessionId=s1&view=SIMULATION');
+  assert.equal(safe('/provider-courses?courseId=c1'), '/provider-courses?courseId=c1');
+  assert.equal(safe('/contract-library?templateId=c1'), '/contract-library?templateId=c1');
+  assert.equal(safe('/center-business-profile?organizationId=org%2F1'), '/center-business-profile?organizationId=org%2F1');
+  assert.equal(safe('/maintenance?orderId=order1&organizationId=org1'), '/maintenance?organizationId=org1&orderId=order1');
+  assert.equal(safe('/asset-passports?sourceId=e1&kind=EQUIPMENT'), '/asset-passports?kind=EQUIPMENT&sourceId=e1');
+  assert.equal(safe('/asset-passports?kind=ADMIN&sourceId=e1'), '/');
+
+  for (const route of ['/agents?view=constructor', '/agents?actorId=owner', '/procurement-lab?view=LIVE', '/administrative-affairs?workspace=APPROVE']) assert.equal(safe(route), '/');
 });
 await check('all seven real screens render signed-in HTTP records, without elevated actor input', async w => {
   await w.login();

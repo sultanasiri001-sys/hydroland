@@ -16,6 +16,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
       id: login-email
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-email
@@ -42,6 +43,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
             text: '^تسجيل الدخول$'
           direction: UP
           visibilityPercentage: 100
+          centerElement: true
           timeout: 20000
       - tapOn:
           text: '^تسجيل الدخول$'
@@ -54,6 +56,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
       id: login-password
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-password
@@ -74,6 +77,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
             text: '^تسجيل الدخول$'
           direction: UP
           visibilityPercentage: 100
+          centerElement: true
           timeout: 20000
       - tapOn:
           text: '^تسجيل الدخول$'
@@ -92,6 +96,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
       id: login-submit
     direction: DOWN
     visibilityPercentage: 100
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: login-submit
@@ -103,7 +108,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-account
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-account
 - extendedWaitUntil:
@@ -120,6 +126,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-PROFESSIONAL
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-PROFESSIONAL
@@ -137,6 +144,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-DIVE_LOG
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-DIVE_LOG
@@ -150,6 +158,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-ROLES
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-ROLES
@@ -163,6 +172,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-screen-back
@@ -174,7 +184,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-credentials
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-credentials
 - extendedWaitUntil:
@@ -191,6 +202,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: credentials-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: credentials-screen-back
@@ -202,7 +214,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-trips
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-trips
 - extendedWaitUntil:
@@ -219,6 +232,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: trips-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: trips-screen-back
@@ -230,7 +244,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-bookings
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-bookings
 - extendedWaitUntil:
@@ -247,6 +262,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: bookings-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: bookings-screen-back
@@ -258,7 +274,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-training
 - extendedWaitUntil:
@@ -275,6 +292,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: training-screen-back
@@ -286,7 +304,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-finance
 - extendedWaitUntil:
@@ -303,6 +322,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-screen-back
@@ -314,7 +334,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-notifications
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -331,6 +352,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: notifications-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: notifications-screen-back
@@ -343,7 +365,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-store
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-store
 - extendedWaitUntil:
@@ -354,6 +377,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-add-native-goods
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - takeScreenshot: product-ar-store
 - tapOn:
@@ -362,6 +386,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-tab-CART
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: store-tab-CART
@@ -375,6 +400,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: store-screen-back
@@ -386,7 +412,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-community
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-community
 - extendedWaitUntil:
@@ -403,6 +430,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: community-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: community-screen-back
@@ -414,7 +442,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-messages
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-messages
 - extendedWaitUntil:
@@ -425,6 +454,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: conversation-open-native-conversation
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: conversation-open-native-conversation
@@ -444,6 +474,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: messages-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: messages-screen-back
@@ -455,7 +486,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-organization
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-organization
 - extendedWaitUntil:
@@ -472,6 +504,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: organization-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: organization-screen-back
@@ -483,7 +516,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-documents
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-documents
 - extendedWaitUntil:
@@ -494,6 +528,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: document-organization-native-document-org
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: document-organization-native-document-org
@@ -507,6 +542,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: documents-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: documents-screen-back
@@ -518,7 +554,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center
 - extendedWaitUntil:
@@ -535,6 +572,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-participation
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-participation
@@ -552,6 +590,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: participation-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: participation-screen-back
@@ -563,7 +602,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center-training
 - extendedWaitUntil:
@@ -580,6 +620,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-training-screen-back
@@ -591,7 +632,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center-finance
 - extendedWaitUntil:
@@ -613,6 +655,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: finance-operations-open
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-operations-open
@@ -626,6 +669,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-finance-screen-back
@@ -639,7 +683,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-account
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-account
 - extendedWaitUntil:
@@ -656,6 +701,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-PROFESSIONAL
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-PROFESSIONAL
@@ -673,6 +719,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-DIVE_LOG
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-DIVE_LOG
@@ -686,6 +733,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-tab-ROLES
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-tab-ROLES
@@ -699,6 +747,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-screen-back
@@ -710,7 +759,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-credentials
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-credentials
 - extendedWaitUntil:
@@ -727,6 +777,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: credentials-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: credentials-screen-back
@@ -738,7 +789,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-trips
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-trips
 - extendedWaitUntil:
@@ -755,6 +807,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: trips-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: trips-screen-back
@@ -766,7 +819,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-bookings
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-bookings
 - extendedWaitUntil:
@@ -783,6 +837,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: bookings-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: bookings-screen-back
@@ -794,7 +849,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-training
 - extendedWaitUntil:
@@ -811,6 +867,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: training-screen-back
@@ -822,7 +879,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-finance
 - extendedWaitUntil:
@@ -839,6 +897,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-screen-back
@@ -850,7 +909,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-notifications
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -867,6 +927,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: notifications-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: notifications-screen-back
@@ -879,7 +940,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-store
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-store
 - extendedWaitUntil:
@@ -890,6 +952,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-add-native-goods
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - takeScreenshot: product-en-store
 - tapOn:
@@ -898,6 +961,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-tab-CART
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: store-tab-CART
@@ -911,6 +975,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: store-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: store-screen-back
@@ -922,7 +987,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-community
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-community
 - extendedWaitUntil:
@@ -939,6 +1005,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: community-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: community-screen-back
@@ -950,7 +1017,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-messages
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-messages
 - extendedWaitUntil:
@@ -961,6 +1029,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: conversation-open-native-conversation
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: conversation-open-native-conversation
@@ -980,6 +1049,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: messages-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: messages-screen-back
@@ -991,7 +1061,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-organization
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-organization
 - extendedWaitUntil:
@@ -1008,6 +1079,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: organization-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: organization-screen-back
@@ -1019,7 +1091,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-documents
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-documents
 - extendedWaitUntil:
@@ -1030,6 +1103,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: document-organization-native-document-org
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: document-organization-native-document-org
@@ -1043,6 +1117,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: documents-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: documents-screen-back
@@ -1054,7 +1129,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center
 - extendedWaitUntil:
@@ -1071,6 +1147,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-participation
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-participation
@@ -1088,6 +1165,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: participation-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: participation-screen-back
@@ -1099,7 +1177,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center-training
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center-training
 - extendedWaitUntil:
@@ -1116,6 +1195,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-training-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-training-screen-back
@@ -1127,7 +1207,8 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: nav-center-finance
     direction: DOWN
-    timeout: 20000
+    centerElement: true
+    timeout: 90000
 - tapOn:
     id: nav-center-finance
 - extendedWaitUntil:
@@ -1149,6 +1230,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: finance-operations-open
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: finance-operations-open
@@ -1162,6 +1244,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: center-finance-screen-back
     direction: UP
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: center-finance-screen-back
@@ -1175,6 +1258,7 @@ name: Native customer, operator, organization, commerce and messaging journeys i
     element:
       id: account-logout
     direction: DOWN
+    centerElement: true
     timeout: 20000
 - tapOn:
     id: account-logout

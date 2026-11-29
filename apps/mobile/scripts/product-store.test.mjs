@@ -126,7 +126,7 @@ await check('provider product edit preserves server revision and sends exact nat
   let saved;
   await start(w, (route, init, next) => route === '/store/provider/catalog' ? response({organization: {id: 'center-a'}, products: [product]}) : route === '/store/provider/products/goods-a' ? (saved = JSON.parse(init.body), response(product)) : next(), 'DIVE_CENTER');
   await w.press('store-tab-PROVIDER'); await w.until(() => w.has('provider-product-edit-goods-a')); await w.press('provider-product-edit-goods-a'); await w.input('provider-product-price', '84.25'); await w.toggle('provider-product-confirm', true); await w.press('provider-product-submit'); await w.until(() => saved);
-  assert.equal(saved.expectedUpdatedAt, product.updatedAt); assert.equal(saved.priceMinor, 8425); assert.equal(Object.hasOwn(saved, 'organizationId'), false); assert.equal(Object.hasOwn(saved, 'catalogDetails'), false);
+  assert.equal(saved.expectedUpdatedAt, product.updatedAt); assert.equal(saved.priceMinor, 8425); assert.equal(Object.hasOwn(saved, 'organizationId'), false); assert.deepEqual(saved.catalogDetails, {family: '', size: '', color: '', barcode: '', category: '', brand: '', salePriceMinor: null, startsAt: null, endsAt: null});
 });
 await check('goods return uses original delivery, allowed reason and its own request identity', async w => {
   const {order, quote} = source(w); let delivery, returned;

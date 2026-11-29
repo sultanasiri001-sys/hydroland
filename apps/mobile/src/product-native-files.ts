@@ -26,7 +26,7 @@ export async function pickCredentialFile(current: () => boolean) {
   } finally {if (asset.uri.startsWith(Paths.cache.uri) && file.exists) file.delete();}
 }
 /** Explicit native sharing; source bytes are authenticated and the temporary copy is removed. */
-export async function sharePrivateBytes(bytes: Uint8Array, extension: 'pdf' | 'json', current: () => boolean) {
+export async function sharePrivateBytes(bytes: Uint8Array, extension: 'pdf' | 'json' | 'csv', current: () => boolean) {
   assertCurrent(current);
   if (!bytes.length || bytes.length > 20_000_000) throw new Error('File size is unavailable.');
   if (!await Sharing.isAvailableAsync()) throw new Error('المشاركة غير متاحة على هذا الجهاز. / Sharing is unavailable on this device.');
@@ -35,7 +35,7 @@ export async function sharePrivateBytes(bytes: Uint8Array, extension: 'pdf' | 'j
   const file = new File(directory, randomUUID() + '.' + extension);
   try {
     file.write(bytes); assertCurrent(current);
-    await Sharing.shareAsync(file.uri, {mimeType: extension === 'pdf' ? 'application/pdf' : 'application/json', dialogTitle: 'HYDROLAND', UTI: extension === 'pdf' ? 'com.adobe.pdf' : 'public.json'});
+    await Sharing.shareAsync(file.uri, {mimeType: extension === 'pdf' ? 'application/pdf' : extension === 'csv' ? 'text/csv' : 'application/json', dialogTitle: 'HYDROLAND', UTI: extension === 'pdf' ? 'com.adobe.pdf' : extension === 'csv' ? 'public.comma-separated-values-text' : 'public.json'});
     assertCurrent(current); return true;
   } finally {if (file.exists) file.delete();}
 }

@@ -25,5 +25,5 @@ export function apiDomain(file) {
     return module.exports;
   };
   const api = load(file);
-  return (method, ...args) => {context.api = api; context.method = method; context.args = JSON.stringify(args); return JSON.parse(JSON.stringify(vm.runInContext('api[method](...JSON.parse(args))', context)));};
+  return (method, ...args) => {context.api = api; context.method = method; context.args = JSON.stringify(args); const result = vm.runInContext('method === null ? api : api[method](...JSON.parse(args))', context); return result === undefined ? undefined : JSON.parse(JSON.stringify(result));};
 }

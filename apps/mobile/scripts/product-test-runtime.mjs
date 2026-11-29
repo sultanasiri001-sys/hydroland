@@ -63,7 +63,7 @@ export async function productWorld({nativeModules = {}, fixtureOptions = {}} = {
     'expo-constants': {__esModule: true, default: {expoConfig: {extra: {}}}},
     'expo-notifications': {},
     'expo-router': {useLocalSearchParams: () => params, useFocusEffect: callback => React.useEffect(() => focus ? callback() : undefined, [callback]), router: {push: target => navigations.push({method: 'push', target}), replace: target => navigations.push({method: 'replace', target})}, Stack: 'Stack'},
-    'react-native': {Platform: {OS: 'android'}, StyleSheet: {create: styles => styles}, AppState: {currentState: 'active', addEventListener: (_, listener) => {appListeners.add(listener); return {remove: () => appListeners.delete(listener)};}}, Linking: {openURL: async url => {opened.push(url);}}, ...Object.fromEntries(['View', 'Text', 'TextInput', 'Pressable', 'ScrollView', 'SafeAreaView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Switch'].map(name => [name, name]))},
+    'react-native': {Platform: {OS: 'android'}, StyleSheet: {create: styles => styles}, AppState: {currentState: 'active', addEventListener: (_, listener) => {appListeners.add(listener); return {remove: () => appListeners.delete(listener)};}}, Linking: {openURL: async url => {opened.push(url);}}, ...Object.fromEntries(['View', 'Text', 'Image', 'TextInput', 'Pressable', 'ScrollView', 'SafeAreaView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Switch'].map(name => [name, name]))},
   };
   // New native adapters may supply their own controlled boundary. Existing
   // React, transport, identity and storage behavior cannot be replaced here.
