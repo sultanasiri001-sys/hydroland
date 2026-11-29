@@ -267,12 +267,39 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     visible:
       id: home-account
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      id: nav-notifications
-    direction: DOWN
-    centerElement: true
-    timeout: 20000
+# On iOS the last card can be fully visible but cannot be centered at the
+# bottom of the ScrollView. Scroll to the following trip-day button first,
+# then require the notifications button to be visible above it before tapping.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: nav-trip-day
+          direction: DOWN
+          visibilityPercentage: 100
+          timeout: 20000
+      - assertVisible:
+          id: nav-trip-day
+      - scrollUntilVisible:
+          element:
+            id: nav-notifications
+          direction: UP
+          visibilityPercentage: 100
+          timeout: 20000
+      - assertVisible:
+          id: nav-notifications
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: nav-notifications
+          direction: DOWN
+          centerElement: true
+          timeout: 20000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
@@ -466,12 +493,39 @@ name: Seven native product journeys in Arabic and English using isolated synthet
     visible:
       id: home-account
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      id: nav-notifications
-    direction: DOWN
-    centerElement: true
-    timeout: 20000
+# On iOS the last card can be fully visible but cannot be centered at the
+# bottom of the ScrollView. Scroll to the following trip-day button first,
+# then require the notifications button to be visible above it before tapping.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: nav-trip-day
+          direction: DOWN
+          visibilityPercentage: 100
+          timeout: 20000
+      - assertVisible:
+          id: nav-trip-day
+      - scrollUntilVisible:
+          element:
+            id: nav-notifications
+          direction: UP
+          visibilityPercentage: 100
+          timeout: 20000
+      - assertVisible:
+          id: nav-notifications
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: nav-notifications
+          direction: DOWN
+          centerElement: true
+          timeout: 20000
 - tapOn:
     id: nav-notifications
 - extendedWaitUntil:
