@@ -224,3 +224,40 @@ test('a stale audio-policy response cannot re-enable upload after an account cha
   const {control,dialog,select}=await historyFixture(page);await select('history-a');await dialog.locator('summary').click();control.audioPolicyGate=deferred();await page.evaluate(()=>{void window.HydrolandMessages.refreshAudioPolicy()});
   await page.evaluate(()=>{sessionStorage.setItem('hl-access-token','new-account');sessionStorage.setItem('hl-refresh-token','new-refresh');document.dispatchEvent(new CustomEvent('hydroland:auth-changed'))});control.audioActive=false;control.audioPolicyGate.resolve();control.audioPolicyGate=null;await page.waitForFunction(()=>window.__historyPending===0);await expect(dialog.locator('[data-record-voice]')).toBeDisabled();await expect(dialog.locator('[name=audioFile]')).toBeDisabled();
 });
+
+test('indicator refresh overlapping the final history request preserves all loaded messages',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {control,dialog,select}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+
+  const older=dialog.locator('[data-load-older-messages]');
+  const visibleMessages=dialog.locator('[data-message-id]');
+  await older.click();
+  await expect(visibleMessages).toHaveCount(400);
+
+  const previousRequests=control.conversationRequests.length;
+  const refreshGate=deferred();
+  control.conversationGate=refreshGate;
+  await page.evaluate(()=>{window.historyRefreshDone=window.HydrolandMessages.refreshIndicators()});
+  await expect.poll(()=>control.conversationRequests.length).toBe(previousRequests+1);
+
+  const finalPageGate=deferred();
+  control.historyGate=finalPageGate;
+  await older.click();
+  await expect.poll(()=>control.historyRequests.map(request=>request.cursor)).toEqual(['history-a-202','history-a-2']);
+  refreshGate.resolve();
+  control.conversationGate=null;
+  await page.evaluate(()=>window.historyRefreshDone);
+  await expect(visibleMessages).toHaveCount(400);
+  await expect(older).toBeDisabled();
+
+  finalPageGate.resolve();
+  control.historyGate=null;
+  await expect(visibleMessages).toHaveCount(401);
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(visibleMessages).toHaveCount(401);
+  await expect(older).toHaveCount(0);
+  expect(await visibleMessages.evaluateAll(messages=>new Set(messages.map(m=>m.dataset.messageId)).size)).toBe(401);
+});

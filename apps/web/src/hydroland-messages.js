@@ -156,6 +156,7 @@
       const seen=new Set(conversation.messages.map(message=>message.id));
       conversation.messages=[...page.messages.filter(message=>!seen.has(message.id)),...conversation.messages];
       conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;
+      conversation.historyExpanded=true;
       renderConversation(conversation,true);status('');
     }catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر تحميل الرسائل الأقدم؛ حاول مجددًا')))}
     finally{if(active(revision)){state.historyLoading=false;const current=state.dialog.querySelector('[data-load-older-messages]');if(current)current.disabled=false}}
@@ -166,7 +167,21 @@
       const conversation=state.current,revision=state.navigation;
       if(conversation&&!state.historyLoading){
         const fresh=await request('/messages/conversations/'+encodeURIComponent(conversation.id));
-        if(active(revision)&&state.current===conversation){state.current=fresh;renderConversation(fresh,true)}
+        if(active(revision)&&state.current===conversation&&!state.historyLoading){
+          if(conversation.historyExpanded&&fresh.messages?.length){
+            const overlap=conversation.messages.findIndex(message=>message.id===fresh.messages[0].id);
+            if(overlap>=0){
+              const freshIds=new Set(fresh.messages.map(message=>message.id));
+              const earlier=conversation.messages.slice(0,overlap).filter(message=>!freshIds.has(message.id));
+              fresh.messages=[...earlier,...fresh.messages];
+              fresh.olderCursor=conversation.olderCursor;
+              fresh.hasMore=conversation.hasMore;
+              fresh.historyExpanded=true;
+            }
+          }
+          state.current=fresh;
+          renderConversation(fresh,true);
+        }
       }
     }return state.conversations}catch{return state.conversations}};
   const open=async()=>{if(!auth()?.isAuthenticated?.()){forceLogin();return}const dialog=ensureDialog();dialog.showModal();applyAudioPolicy(false);const revision=state.navigation;status(uiLocale.message('جارٍ تحميل المحادثات...'));await Promise.all([load(),refreshAudioPolicy()]);if(active(revision))status('')};
@@ -243,3 +258,4 @@
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()});setInterval(()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()},60000);
   window.HydrolandMessages={open,reload:load,openConversation,refreshIndicators:refreshMessageIndicators,refreshAudioPolicy};
 })();
+
