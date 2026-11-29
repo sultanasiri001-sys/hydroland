@@ -17,8 +17,8 @@ async function install(page){
   state.receipt='2026-11-29T00:00:00.000Z';return json(route,{enrollmentId:'enrolled',lessonId:'lesson-one',contentHash:hash,acknowledgedAt:state.receipt},201);
  });
  await page.goto('/',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandTraining&&window.HydrolandI18n));
- await page.evaluate(async()=>{const auth=window.HydrolandAuth;auth.acceptSession({accessToken:'academy-access',refreshToken:'academy-refresh'},auth.beginAuthAttempt());await window.HydrolandProfile?.load();await window.HydrolandTraining.reload('student')});
+ await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandTraining&&window.HydrolandI18n&&window.HydrolandPublicUI));
+ await page.evaluate(async()=>{const auth=window.HydrolandAuth;auth.acceptSession({accessToken:'academy-access',refreshToken:'academy-refresh'},auth.beginAuthAttempt());await window.HydrolandProfile?.load();await window.HydrolandTraining.reload('student');window.HydrolandWorkspaceUI?.show(document.querySelector('.hl-training'))});
  const open=page.locator('[data-academy-open="enrolled"]');
  await expect(open).toHaveCount(1);await expect(page.locator('[data-academy-open="suspended"]')).toHaveCount(0);
  return {state,open,panel:page.locator('[data-academy-private]')};
@@ -48,4 +48,10 @@ test('academy clears private view on denial and discards delayed lesson after po
  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('hydroland:portal-cleared')));
  await json(state.pending,{...lesson,text:'LATE_PRIVATE_LESSON'});
  await expect(panel).toHaveCount(0);await expect(page.getByText('LATE_PRIVATE_LESSON')).toHaveCount(0);expect(state.writes).toHaveLength(0);
+});
+test('academy preserves training selection and erases a delayed private lesson when another workspace opens',async({page})=>{
+ const {state,open,panel}=await install(page);await open.click();await expect(panel.locator('[data-academy-lesson]')).toBeVisible();
+ await page.evaluate(()=>window.HydrolandWorkspaceUI.show(document.querySelector('.hl-training')));await expect(panel).toHaveCount(1);
+ state.hold=true;await panel.locator('[data-academy-lesson]').click();await expect.poll(()=>Boolean(state.pending)).toBe(true);
+ await page.evaluate(()=>window.HydrolandWorkspaceUI.show(document.getElementById('hl-diver-dashboard')));await expect(panel).toHaveCount(0);await json(state.pending,{...lesson,text:'LATE_AFTER_WORKSPACE_NAVIGATION'});await expect(page.getByText('LATE_AFTER_WORKSPACE_NAVIGATION')).toHaveCount(0);expect(state.writes).toHaveLength(0);
 });

@@ -1,0 +1,130 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type AcademyCatalogEntry, type AcademyCatalogRevision } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { DatabaseService } from '../database/database.service';
+import { AuditService } from '../audit/audit.service';
+import { lockAccountIdentities, requireVerifiedAdmin } from '../admin/admin-authorization';
+import { ACADEMY_CATALOG_KINDS, assertCatalogParent, catalogDefinition, catalogHash, catalogId, catalogObject, catalogRevision, catalogText } from './academy-catalog-contract';
+import { hasTrainingCredential } from './training-standard-profile';
+
+type Tx=Prisma.TransactionClient;
+@Injectable()
+export class AcademyCatalogService {
+ constructor(private readonly db:DatabaseService,private readonly audit:AuditService){}
+ private async admin(tx:Tx,actor:string){await lockAccountIdentities(tx,[actor]);return requireVerifiedAdmin(tx,actor);}
+ private async entry(tx:Tx,id:string,write=false){
+  if(write)await tx.$queryRaw`SELECT "id" FROM "AcademyCatalogEntry" WHERE "id"=${id} FOR UPDATE`;
+  else await tx.$queryRaw`SELECT "id" FROM "AcademyCatalogEntry" WHERE "id"=${id} FOR SHARE`;
+  const row=await tx.academyCatalogEntry.findUnique({where:{id}});if(!row)throw new NotFoundException('Academy catalog item not found.');return row;
+ }
+ private async revision(tx:Tx,row:AcademyCatalogEntry){const revision=await tx.academyCatalogRevision.findUnique({where:{id:row.latestRevisionId!}});if(!revision||revision.entryId!==row.id||revision.revision!==row.revision)throw new ConflictException('Academy catalog revision is inconsistent.');this.verify(row,revision);return revision;}
+ private verify(row:AcademyCatalogEntry,v:AcademyCatalogRevision){if(catalogHash({kind:row.kind,code:row.code,parentId:row.parentId,centerOrganizationId:row.centerOrganizationId,courseCode:row.courseCode,title:v.title,description:v.description,definition:v.definition})!==v.contentHash)throw new ConflictException('Academy catalog integrity check failed.');}
+ private async independent(tx:Tx,authorId:string,reviewerId:string){await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id"::text IN (${authorId},${reviewerId}) ORDER BY "id" FOR SHARE`;const people=await tx.account.findMany({where:{id:{in:[authorId,reviewerId]}},select:{personId:true}});if(people.length!==2||people[0].personId===people[1].personId)throw new ForbiddenException('An independent person must review academy publication.');}
+ private view(row:AcademyCatalogEntry,v:AcademyCatalogRevision){return {id:row.id,kind:row.kind,code:row.code,parentId:row.parentId,centerOrganizationId:row.centerOrganizationId,courseCode:row.courseCode,offerId:row.offerId,title:v.title,description:v.description,definition:v.definition,state:row.state,revision:row.revision,contentHash:v.contentHash,publishedRevisionId:row.publishedRevisionId,draftState:v.state,createdByAccountId:v.createdByAccountId};}
+ private async activeCenter(tx:Tx,id:string){await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id"::text=${id} FOR SHARE`;const center=await tx.organization.findFirst({where:{id,kind:'DIVE_CENTER',status:'ACTIVE'},select:{id:true,displayName:true}});if(!center)throw new ConflictException('An active training center is required.');return center;}
+ async assertPublished(tx:Tx,id:string){
+  let row=await this.entry(tx,id),course=row;const seen=new Set<string>();let leaf:AcademyCatalogRevision|undefined;
+  for(let depth=0;;depth++){
+   if(depth>8||seen.has(row.id)||row.state!=='PUBLISHED'||!row.publishedRevisionId)throw new ConflictException('Academy catalog course or ancestor is not published.');seen.add(row.id);
+   const v=await tx.academyCatalogRevision.findUnique({where:{id:row.publishedRevisionId}});
+   if(!v||v.entryId!==row.id||v.state!=='PUBLISHED'||!v.reviewedByAccountId||v.createdByAccountId===v.reviewedByAccountId)throw new ConflictException('Academy catalog publication is inconsistent.');await this.independent(tx,v.createdByAccountId,v.reviewedByAccountId);this.verify(row,v);if(!leaf)leaf=v;
+   if(!row.parentId){assertCatalogParent(row.kind,null);break;}
+   const parent=await this.entry(tx,row.parentId);assertCatalogParent(row.kind,parent.kind);row=parent;
+  }
+  if(course.centerOrganizationId)await this.activeCenter(tx,course.centerOrganizationId);
+  return {entry:course,revision:leaf!};
+ }
+ async assertCourseRevision(tx:Tx,id:string,expectedHash:string){
+  const current=await this.assertPublished(tx,id);if(current.entry.kind!=='COURSE')throw new ConflictException('Select a catalog course.');
+  const revision=await tx.academyCatalogRevision.findFirst({where:{entryId:id,contentHash:expectedHash,state:{in:['PUBLISHED','SUPERSEDED']}},orderBy:{revision:'desc'}});
+  if(!revision||!revision.reviewedByAccountId||revision.createdByAccountId===revision.reviewedByAccountId)throw new ConflictException('The reviewed course policy is not available.');await this.independent(tx,revision.createdByAccountId,revision.reviewedByAccountId);this.verify(current.entry,revision);return {entry:current.entry,revision};
+ }
+ async assertLearner(tx:Tx,id:string,actor:string,expectedHash?:string){
+  const value=expectedHash?await this.assertCourseRevision(tx,id,expectedHash):await this.assertPublished(tx,id),policy=catalogDefinition(value.revision.definition);
+  const account=await tx.account.findFirst({where:{id:actor,status:'ACTIVE',emailVerifiedAt:{not:null}},select:{id:true,personId:true}});if(!account)throw new ForbiddenException('An active verified learner is required.');
+  if(policy.minimumAge){const profile=await tx.diverProfile.findUnique({where:{accountId:actor},select:{dateOfBirth:true}}),born=profile?.dateOfBirth,now=new Date();if(!born||new Date(Date.UTC(born.getUTCFullYear()+policy.minimumAge,born.getUTCMonth(),born.getUTCDate()))>now)throw new ForbiddenException('The documented course age requirement is not met.');}
+  for(const code of policy.prerequisiteCourseCodes??[]){if(!await tx.trainingEnrollment.findFirst({where:{studentAccountId:actor,courseCode:code,status:'COMPLETED'},select:{id:true}}))throw new ForbiddenException('A prerequisite course is not completed.');}
+  const required=[...(policy.requiredCredentials??[])];
+  if(policy.requiredCredentialTitles?.length){let cursor:AcademyCatalogEntry|null=value.entry,agency:string|null=null;for(let depth=0;cursor&&depth<9;depth++){if(cursor.kind==='AGENCY'){agency=cursor.code;break;}cursor=cursor.parentId?await this.entry(tx,cursor.parentId):null;}if(!agency)throw new ConflictException('The credential prerequisite requires a published training agency.');required.push(...policy.requiredCredentialTitles.map(title=>({issuer:agency!,title})));}
+  if(required.length){await tx.$queryRaw`SELECT "id" FROM "Credential" WHERE "personId"::text=${account.personId} ORDER BY "id" FOR SHARE`;const credentials=await tx.credential.findMany({where:{personId:account.personId},select:{issuer:true,title:true,verificationStatus:true,issuedAt:true,expiresAt:true}}),now=new Date();for(const credential of required)if(!hasTrainingCredential(credentials,credential.issuer,[credential.title],now))throw new ForbiddenException('A current verified prerequisite credential from the required issuer is required.');}
+  return value;
+ }
+ async list(actor:string){return this.db.serializable(async tx=>{await this.admin(tx,actor);const rows=await tx.academyCatalogEntry.findMany({orderBy:[{createdAt:'asc'},{id:'asc'}],take:1001});if(rows.length>1000)throw new ConflictException('Academy catalog requires a narrower listing.');const revisions=await tx.academyCatalogRevision.findMany({where:{id:{in:rows.flatMap(row=>row.latestRevisionId?[row.latestRevisionId]:[])}}}),byId=new Map(revisions.map(row=>[row.id,row]));const nodes=rows.map(row=>{const revision=byId.get(row.latestRevisionId!);if(!revision||revision.entryId!==row.id||revision.revision!==row.revision)throw new ConflictException('Academy catalog revision is inconsistent.');this.verify(row,revision);return this.view(row,revision);});return {nodes};});}
+ async centers(actor:string){return this.db.serializable(async tx=>{await this.admin(tx,actor);return {centers:await tx.organization.findMany({where:{kind:'DIVE_CENTER',status:'ACTIVE'},select:{id:true,displayName:true},orderBy:{displayName:'asc'},take:500})};});}
+ async offers(actor:string){return this.db.serializable(async tx=>{await this.admin(tx,actor);const offers=await tx.storeCourseOffer.findMany({where:{organization:{kind:'DIVE_CENTER',status:'ACTIVE'}},select:{id:true,title:true,courseCode:true,organizationId:true,status:true,updatedAt:true,organization:{select:{displayName:true}}},orderBy:{createdAt:'desc'},take:500});const links=await tx.academyCatalogEntry.findMany({where:{offerId:{in:offers.map(o=>o.id)}},select:{id:true,offerId:true}}),byOffer=new Map(links.map(n=>[n.offerId,n.id]));return {offers:offers.map(o=>({...o,catalogCourseId:byOffer.get(o.id)??null}))};});}
+ async enrollments(actor:string,offerId:unknown){if(typeof offerId!=='string')throw new BadRequestException('Select a course offer.');return this.db.serializable(async tx=>{await this.admin(tx,actor);return {enrollments:await tx.trainingEnrollment.findMany({where:{storeCourseOfferId:offerId},select:{id:true,studentAccountId:true,status:true,courseCode:true},orderBy:{createdAt:'desc'},take:500})};});}
+ async centerEnrollments(actor:string,offerId:unknown){
+  const id=catalogId(offerId);return this.db.serializable(async tx=>{
+   await lockAccountIdentities(tx,[actor]);await tx.$queryRaw`SELECT "id" FROM "StoreCourseOffer" WHERE "id"::text=${id} FOR SHARE`;
+   const offer=await tx.storeCourseOffer.findUnique({where:{id},select:{organizationId:true}});if(!offer)throw new ForbiddenException('Academy offering access denied.');await this.activeCenter(tx,offer.organizationId);
+   const admin=await tx.account.findFirst({where:{id:actor,status:'ACTIVE',emailVerifiedAt:{not:null},roleAssignments:{some:{role:'ADMIN',status:'ACTIVE'}}},select:{id:true}});
+   if(!admin){await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${actor} AND "role"='DIVE_CENTER' FOR SHARE`;await tx.$queryRaw`SELECT "id" FROM "OrganizationMember" WHERE "accountId"::text=${actor} AND "organizationId"::text=${offer.organizationId} FOR SHARE`;const membership=await tx.organizationMember.findFirst({where:{accountId:actor,organizationId:offer.organizationId,status:'ACTIVE',role:{in:['OWNER','ADMIN','OPERATOR']},account:{status:'ACTIVE',emailVerifiedAt:{not:null},roleAssignments:{some:{role:'DIVE_CENTER',status:'ACTIVE'}}}},select:{id:true}});if(!membership)throw new ForbiddenException('Academy offering access denied.');}
+   return {enrollments:await tx.trainingEnrollment.findMany({where:{storeCourseOfferId:id,centerOrganizationId:offer.organizationId},select:{id:true,studentAccountId:true,status:true,courseCode:true},orderBy:{createdAt:'desc'},take:500})};
+  });
+ }
+ async history(actor:string,id:string){return this.db.serializable(async tx=>{await this.admin(tx,actor);await this.entry(tx,id);const revisions=await tx.academyCatalogRevision.findMany({where:{entryId:id},orderBy:{revision:'desc'},take:1000});const actions=await tx.auditEvent.findMany({where:{resource:'AcademyCatalogEntry',resourceId:id},select:{id:true,actorId:true,action:true,metadata:true,occurredAt:true},orderBy:{occurredAt:'desc'},take:1000});return {revisions,actions};});}
+ async create(actor:string,input:unknown){
+  const b=catalogObject(input,['requestId','kind','code','title','description','parentId','centerOrganizationId','definition']);const id=catalogId(b.requestId),kind=catalogText(b.kind,'catalog kind',30),code=catalogText(b.code,'catalog code',80),title=catalogText(b.title,'catalog title',200),description=catalogText(b.description??'','description',4000,true),definition=catalogDefinition(b.definition);
+  if(!(ACADEMY_CATALOG_KINDS as readonly string[]).includes(kind)||!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(code))throw new BadRequestException('Invalid academy kind or stable code.');
+  const parentId=b.parentId===undefined||b.parentId===null?null:catalogId(b.parentId),centerId=b.centerOrganizationId===undefined||b.centerOrganizationId===null?null:catalogId(b.centerOrganizationId);
+  if((kind==='COURSE')!==Boolean(centerId))throw new BadRequestException('Course items require a center; other catalog items do not.');
+  if(kind!=='COURSE'&&Object.keys(definition).length)throw new BadRequestException('Learning and assessment requirements belong to a course.');
+  return this.db.serializable(async tx=>{
+   await this.admin(tx,actor);const parent=parentId?await this.entry(tx,parentId):null;assertCatalogParent(kind,parent?.kind??null);if(centerId)await this.activeCenter(tx,centerId);
+   const hash=catalogHash({kind,code,parentId,centerOrganizationId:centerId,courseCode:kind==='COURSE'?code:null,title,description,definition});
+   const old=await tx.academyCatalogEntry.findUnique({where:{id}});if(old){const v=await this.revision(tx,old);if(v.createdByAccountId!==actor||v.contentHash!==hash)throw new ConflictException('Academy request identifier was already used.');return this.view(old,v);}
+   if(await tx.academyCatalogEntry.findUnique({where:{code}}))throw new ConflictException('Academy code is already registered.');
+   const row=await tx.academyCatalogEntry.create({data:{id,kind,code,parentId,centerOrganizationId:centerId,courseCode:kind==='COURSE'?code:null,revision:1,state:'DRAFT',createdByAccountId:actor}});
+   const v=await tx.academyCatalogRevision.create({data:{id:randomUUID(),entryId:id,revision:1,title,description,definition:definition as Prisma.InputJsonValue,contentHash:hash,createdByAccountId:actor}});
+   const current=await tx.academyCatalogEntry.update({where:{id},data:{latestRevisionId:v.id}});await this.audit.record({actorId:actor,action:'academy.catalog_created',resource:'AcademyCatalogEntry',resourceId:id,metadata:{kind,code,contentHash:hash}},tx);return this.view(current,v);
+  });
+ }
+ async edit(actor:string,id:string,input:unknown){const b=catalogObject(input,['expectedRevision','title','description','definition']),expected=catalogRevision(b.expectedRevision),title=catalogText(b.title,'catalog title',200),description=catalogText(b.description??'','description',4000,true),definition=catalogDefinition(b.definition);
+  return this.db.serializable(async tx=>{await this.admin(tx,actor);const row=await this.entry(tx,id,true);if(row.state==='ARCHIVED'||row.revision!==expected)throw new ConflictException('Academy revision changed or item is archived.');if(row.kind!=='COURSE'&&Object.keys(definition).length)throw new BadRequestException('Learning and assessment requirements belong to a course.');const revision=row.revision+1,hash=catalogHash({kind:row.kind,code:row.code,parentId:row.parentId,centerOrganizationId:row.centerOrganizationId,courseCode:row.courseCode,title,description,definition});const v=await tx.academyCatalogRevision.create({data:{id:randomUUID(),entryId:id,revision,title,description,definition:definition as Prisma.InputJsonValue,contentHash:hash,createdByAccountId:actor}});const current=await tx.academyCatalogEntry.update({where:{id},data:{revision,latestRevisionId:v.id}});await this.audit.record({actorId:actor,action:'academy.catalog_revision_created',resource:'AcademyCatalogEntry',resourceId:id,metadata:{revision,contentHash:hash}},tx);return this.view(current,v);});
+ }
+ async decide(actor:string,id:string,input:unknown){const b=catalogObject(input,['expectedRevision','outcome','reason','reviewed']),expected=catalogRevision(b.expectedRevision),reason=catalogText(b.reason,'review reason',1000),outcome=b.outcome;if(!['SUBMIT','PUBLISH','SUSPEND','ARCHIVE'].includes(String(outcome))||b.reviewed!==true)throw new BadRequestException('An explicit academy decision is required.');
+  return this.db.serializable(async tx=>{
+   const reviewer=await this.admin(tx,actor),row=await this.entry(tx,id,true),v=await this.revision(tx,row);if(row.revision!==expected||row.state==='ARCHIVED')throw new ConflictException('Academy revision changed or item is archived.');
+   if(outcome==='SUBMIT'){if(v.state!=='DRAFT')throw new ConflictException('Only a draft can be submitted.');const updated=await tx.academyCatalogRevision.update({where:{id:v.id},data:{state:'REVIEW'}});await this.audit.record({actorId:actor,action:'academy.catalog_submitted',resource:'AcademyCatalogEntry',resourceId:id,metadata:{revision:expected,reason}},tx);return this.view(row,updated);}
+   if(outcome==='PUBLISH'){
+    if(v.state!=='REVIEW')throw new ConflictException('Submit the current draft before independent publication.');
+    await this.independent(tx,v.createdByAccountId,reviewer.id);
+    if(row.centerOrganizationId){await tx.$queryRaw`SELECT "id" FROM "OrganizationMember" WHERE "organizationId"::text=${row.centerOrganizationId} AND "accountId"::text=${actor} FOR SHARE`;if(await tx.organizationMember.findFirst({where:{organizationId:row.centerOrganizationId,accountId:actor,status:'ACTIVE',role:{in:['OWNER','ADMIN','OPERATOR']}},select:{id:true}}))throw new ForbiddenException('The center cannot approve its own academy course.');}
+    if(row.parentId)await this.assertPublished(tx,row.parentId);if(row.centerOrganizationId)await this.activeCenter(tx,row.centerOrganizationId);
+    if(row.publishedRevisionId)await tx.academyCatalogRevision.update({where:{id:row.publishedRevisionId},data:{state:'SUPERSEDED'}});
+    const published=await tx.academyCatalogRevision.update({where:{id:v.id},data:{state:'PUBLISHED',reviewedByAccountId:actor,reviewReference:reason,reviewedAt:new Date()}});
+    const current=await tx.academyCatalogEntry.update({where:{id},data:{state:'PUBLISHED',publishedRevisionId:v.id}});await this.audit.record({actorId:actor,action:'academy.catalog_published',resource:'AcademyCatalogEntry',resourceId:id,metadata:{revision:expected,contentHash:v.contentHash,reason}},tx);return this.view(current,published);
+   }
+   if(outcome==='SUSPEND'&&row.state!=='PUBLISHED')throw new ConflictException('Only a published academy item can be suspended.');
+   const current=await tx.academyCatalogEntry.update({where:{id},data:{state:outcome==='ARCHIVE'?'ARCHIVED':'SUSPENDED'}});await this.audit.record({actorId:actor,action:outcome==='ARCHIVE'?'academy.catalog_archived':'academy.catalog_suspended',resource:'AcademyCatalogEntry',resourceId:id,metadata:{revision:expected,reason}},tx);return this.view(current,v);
+  });
+ }
+ async provisionOffer(actor:string,id:string,input:unknown){
+  const b=catalogObject(input,['requestId','expectedRevision','description','locationName','startsAt','endsAt','capacity','priceMinor']),requestId=catalogId(b.requestId),expected=catalogRevision(b.expectedRevision),description=catalogText(b.description??'','description',4000,true),locationName=catalogText(b.locationName,'course location',240);
+  const date=(value:unknown)=>{if(typeof value!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(value)||!Number.isFinite(Date.parse(value)))throw new BadRequestException('Canonical course dates are required.');return new Date(value);};const startsAt=date(b.startsAt),endsAt=date(b.endsAt);
+  if(startsAt<=new Date()||endsAt<=startsAt||typeof b.capacity!=='number'||!Number.isSafeInteger(b.capacity)||b.capacity<1||b.capacity>100000||typeof b.priceMinor!=='number'||!Number.isSafeInteger(b.priceMinor)||b.priceMinor<0||b.priceMinor>2147483647)throw new BadRequestException('Invalid native course offering dates, capacity or price.');
+  const capacity=b.capacity as number,priceMinor=b.priceMinor as number;
+  return this.db.serializable(async tx=>{await this.admin(tx,actor);const row=await this.entry(tx,id,true);if(row.kind!=='COURSE'||!row.centerOrganizationId||row.revision!==expected)throw new ConflictException('Select the current course revision.');const current=await this.assertPublished(tx,id);await this.activeCenter(tx,row.centerOrganizationId);
+   if(row.offerId){if(row.offerId!==requestId)throw new ConflictException('An original offer already exists for this course.');const offer=await tx.storeCourseOffer.findUniqueOrThrow({where:{id:row.offerId}});if(offer.description!==description||offer.locationName!==locationName||offer.startsAt.getTime()!==startsAt.getTime()||offer.endsAt.getTime()!==endsAt.getTime()||offer.capacity!==b.capacity||offer.priceMinor!==b.priceMinor)throw new ConflictException('Offering request identifier was reused with different values.');return {...this.view(row,await this.revision(tx,row)),offerId:offer.id,offerUpdatedAt:offer.updatedAt,offerStatus:offer.status,catalogCourseId:id};}
+   if(await tx.storeCourseOffer.findUnique({where:{id:requestId}}))throw new ConflictException('Offering identifier is already in use.');
+   const offer=await tx.storeCourseOffer.create({data:{id:requestId,organizationId:row.centerOrganizationId,courseCode:row.courseCode!,title:current.revision.title,description,locationName,startsAt,endsAt,capacity,priceMinor,currency:'SAR',status:'DRAFT'}});
+   const saved=await tx.academyCatalogEntry.update({where:{id},data:{offerId:offer.id}});await this.audit.record({actorId:actor,action:'academy.catalog_native_offer_created',resource:'StoreCourseOffer',resourceId:offer.id,metadata:{catalogCourseId:id,centerOrganizationId:row.centerOrganizationId,financialActionExecuted:false}},tx);return {...this.view(saved,await this.revision(tx,saved)),offerId:offer.id,offerUpdatedAt:offer.updatedAt,offerStatus:offer.status,catalogCourseId:id};
+  });
+ }
+ async offerStatus(actor:string,id:string,input:unknown){
+  const b=catalogObject(input,['expectedUpdatedAt','status','reason']),reason=catalogText(b.reason,'status reason',1000);
+  if(typeof b.expectedUpdatedAt!=='string'||!Number.isFinite(Date.parse(b.expectedUpdatedAt))||!['ACTIVE','INACTIVE'].includes(String(b.status)))throw new BadRequestException('Review the native course offering revision.');
+  const expected=new Date(b.expectedUpdatedAt),status=b.status as 'ACTIVE'|'INACTIVE';
+  return this.db.serializable(async tx=>{await this.admin(tx,actor);const row=await this.entry(tx,id,true);if(!row.offerId)throw new NotFoundException('No original offering is linked.');await this.assertPublished(tx,id);await tx.$queryRaw`SELECT "id" FROM "StoreCourseOffer" WHERE "id"::text=${row.offerId} FOR UPDATE`;const offer=await tx.storeCourseOffer.findUniqueOrThrow({where:{id:row.offerId}});if(offer.organizationId!==row.centerOrganizationId||offer.courseCode!==row.courseCode||offer.updatedAt.getTime()!==expected.getTime())throw new ConflictException('Native course offering revision changed.');if(status==='ACTIVE'&&offer.startsAt<=new Date())throw new ConflictException('A course must start in the future before publication.');const updated=await tx.storeCourseOffer.update({where:{id:offer.id},data:{status,updatedAt:new Date(Math.max(Date.now(),offer.updatedAt.getTime()+1))}});await this.audit.record({actorId:actor,action:'academy.catalog_native_offer_status',resource:'StoreCourseOffer',resourceId:offer.id,metadata:{catalogCourseId:id,status,reason,financialActionExecuted:false}},tx);return {offerId:offer.id,status:updated.status,updatedAt:updated.updatedAt};});
+ }
+ async centerCatalog(actor:string){return this.db.serializable(async tx=>{
+  await lockAccountIdentities(tx,[actor]);const admin=await tx.account.findFirst({where:{id:actor,status:'ACTIVE',emailVerifiedAt:{not:null},roleAssignments:{some:{role:'ADMIN',status:'ACTIVE'}}},select:{id:true}});
+  if(!admin){await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${actor} AND "role"='DIVE_CENTER' ORDER BY "id" FOR SHARE`;await tx.$queryRaw`SELECT "id" FROM "OrganizationMember" WHERE "accountId"::text=${actor} ORDER BY "id" FOR SHARE`;}
+  const memberships=await tx.organizationMember.findMany({where:{accountId:actor,status:'ACTIVE',role:{in:['OWNER','ADMIN','OPERATOR']},organization:{kind:'DIVE_CENTER',status:'ACTIVE'},account:{status:'ACTIVE',emailVerifiedAt:{not:null},roleAssignments:{some:{role:'DIVE_CENTER',status:'ACTIVE'}}}},select:{organizationId:true}});
+  if(!admin&&!memberships.length)throw new ForbiddenException('Current academy author access is required.');
+  const rows=await tx.academyCatalogEntry.findMany({where:{state:'PUBLISHED',...(admin?{}:{OR:[{kind:{not:'COURSE'}},{centerOrganizationId:{in:memberships.map(m=>m.organizationId)}}]})},orderBy:{createdAt:'asc'},take:1000}),nodes=[];
+  for(const row of rows){try{const current=await this.assertPublished(tx,row.id);nodes.push({id:row.id,kind:row.kind,code:row.code,parentId:row.parentId,centerOrganizationId:row.centerOrganizationId,courseCode:row.courseCode,offerId:row.offerId,title:current.revision.title,state:row.state,revision:row.revision,contentHash:current.revision.contentHash});}catch(error){if(!(error instanceof ConflictException))throw error;}}
+  return {nodes};
+ });}
+ async mine(actor:string){return this.db.serializable(async tx=>{await lockAccountIdentities(tx,[actor]);if(!await tx.account.findFirst({where:{id:actor,status:'ACTIVE',emailVerifiedAt:{not:null}},select:{id:true}}))throw new ForbiddenException('A current verified learner is required.');const entries=await tx.academyCatalogEntry.findMany({where:{kind:'COURSE',state:'PUBLISHED'},orderBy:{createdAt:'asc'},take:501});if(entries.length>500)throw new ConflictException('Narrow the academy course catalog.');const courses=[];for(const row of entries){let eligible=true,reasons:string[]=[];let title='';try{const p=await this.assertLearner(tx,row.id,actor);title=p.revision.title;}catch(error){if(error instanceof ConflictException)continue;if(error instanceof ForbiddenException){eligible=false;reasons=[error.message];const v=await tx.academyCatalogRevision.findUnique({where:{id:row.publishedRevisionId!}});title=v?.title??'';}else throw error;}courses.push({id:row.id,courseCode:row.courseCode,title,centerOrganizationId:row.centerOrganizationId,offerId:row.offerId,eligible,reasons});}return {courses};});}
+}

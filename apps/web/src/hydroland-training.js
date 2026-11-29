@@ -12,12 +12,14 @@
   "راتب فقط (بدون استحقاق إضافي عن الدورة)": "Salary only (no additional course compensation)",
   "أكاديمية التدريب": "Training Academy",
   "دروس الأكاديمية": "Academy lessons",
+  "نتائج اختبارات الأكاديمية": "Academy exam results",
   "جارٍ تحميل الدروس...": "Loading lessons...",
   "المحتوى غير متاح لهذا التسجيل.": "Content is not available for this enrollment.",
   "العودة إلى قائمة الدروس": "Back to lessons",
   "إغلاق الدروس": "Close lessons",
   "فتح الدرس": "Open lesson",
   "تحميل PDF الخاص": "Download private PDF",
+  "فتح الوسائط الخاصة": "Open private media",
   "أقر بقراءة هذه النسخة من الدرس": "Acknowledge reading this lesson revision",
   "تم تسجيل إقرار القراءة": "Reading acknowledged",
   "إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.": "Reading acknowledgement does not establish attendance, competence or course completion, and does not issue a certificate.",
@@ -257,6 +259,7 @@
       if(data.canEdit)uiLocale.insertHTML(list, 'beforeend', uiLocale.html`<details><summary>إضافة مهارة إلى الخطة</summary><form data-plan-skill data-revision="${esc(revision)}"><fieldset><label>المرحلة<select name="stageId"><option value="">مرحلة جديدة</option>${data.stages.map(stage=>uiLocale.html`<option value="${esc(stage.id)}">${esc(stage.stageType)}</option>`).join('')}</select></label><fieldset data-plan-new-stage><label>اسم المرحلة<input name="stageType" maxlength="80" required></label><label>طريقة التدريب<select name="deliveryMode">${Object.entries(stageTypes).map(([value,text])=>uiLocale.html`<option value="${value}">${text}</option>`).join('')}</select></label></fieldset><label>رمز المهارة<input name="skillCode" maxlength="80" required></label><label>اسم المهارة<input name="name" maxlength="200" required></label><label>ملاحظة الخطة<textarea name="reason" maxlength="1000" required></textarea></label><button type="submit">حفظ المهارة في الخطة</button></fieldset><p data-plan-message role="status"></p></form></details><p>تقييم المهارات متاح من صفحة «التقييمات». تتغير نسبة التقدم بعد حفظ التقييم.</p>`);
       if(data.canComplete)uiLocale.insertHTML(list, 'beforeend', uiLocale.html`<form data-plan-complete data-revision="${esc(revision)}"><fieldset><label>ملاحظات الإتمام<textarea name="reason" maxlength="1000" required></textarea></label><label><input type="checkbox" name="reviewed" required>راجعت المهارات الموثقة والجلسات المكتملة</label><p>إتمام السجل لا يصدر شهادة. تبقى توصية الشهادة ومراجعتها المستقلة خطوتين منفصلتين.</p><button type="submit">إتمام سجل الدورة</button></fieldset><p data-plan-message role="status"></p></form>`);
       standardEditor(list,standardData);
+      window.HydrolandAcademyLearning?.mountProfessional(list,{enrollmentId,current:()=>planCurrent(version,session)});
     }catch(error){if(planCurrent(version,session))uiLocale.setHTML(list, uiLocale.html`<p role="alert">${uiLocale.messageHTML(error instanceof Error?localErrorMessage(error):uiLocale.message('تعذر تحميل الخطة.'))}</p><button type="button" data-plan-refresh>تحديث الخطة</button><button type="button" data-plan-back>العودة إلى الدورات</button>`);}
   }
   section.addEventListener('change',event=>{const select=event.target.closest?.('[data-plan-skill] [name="stageId"]');if(!select)return;const fields=select.form.querySelector('[data-plan-new-stage]');fields.hidden=Boolean(select.value);fields.disabled=Boolean(select.value)});
@@ -420,8 +423,11 @@
   // Private academy content is only rendered inside the active enrollment card.
   // Neither lesson text nor PDFs are stored in browser storage or passed to the public catalog.
   let academyGeneration=0;
+  let disposeAcademy=()=>{};
   function clearAcademy(){
     academyGeneration++;
+    disposeAcademy();disposeAcademy=()=>{};
+    window.HydrolandAcademyLearning?.clear();
     section.querySelectorAll('[data-academy-private]').forEach(node=>node.remove());
   }
   async function openAcademy(card,enrollmentId){
@@ -431,9 +437,11 @@
     const panel=document.createElement('section');panel.dataset.academyPrivate='';panel.setAttribute('aria-label',uiLocale.t('دروس الأكاديمية'));card.append(panel);
     const current=()=>generation===academyGeneration&&version===certificateVersion&&panel.isConnected&&section.dataset.trainingMode==='student'&&auth.isAuthenticated()&&session===auth.getSessionVersion?.()&&role===window.HydrolandPortalAccess?.getCurrentRole?.();
     const path='/training/academy/mine/enrollments/'+encodeURIComponent(enrollmentId);
-    let action=0;
-    const loading=()=>uiLocale.setHTML(panel,uiLocale.html`<p role="status">جارٍ تحميل الدروس...</p><button type="button" data-academy-close>إغلاق الدروس</button>`);
-    const denied=()=>{if(current())uiLocale.setHTML(panel,uiLocale.html`<p role="alert">المحتوى غير متاح لهذا التسجيل.</p><button type="button" data-academy-close>إغلاق الدروس</button>`)};
+    let action=0,learning=null;const privateUrls=new Set();
+    const release=()=>{learning?.dispose();learning=null;for(const url of privateUrls)URL.revokeObjectURL(url);privateUrls.clear();panel.querySelectorAll('video').forEach(video=>{video.pause();video.removeAttribute('src');video.load()})};
+    disposeAcademy=release;
+    const loading=()=>{release();uiLocale.setHTML(panel,uiLocale.html`<p role="status">جارٍ تحميل الدروس...</p><button type="button" data-academy-close>إغلاق الدروس</button>`)};
+    const denied=()=>{if(current()){release();uiLocale.setHTML(panel,uiLocale.html`<p role="alert">المحتوى غير متاح لهذا التسجيل.</p><button type="button" data-academy-close>إغلاق الدروس</button>`)}};
     const json=async(url,options)=>{const response=await auth.authorizedFetch(url,{cache:'no-store',...options});if(!response.ok)throw Error('ACADEMY_UNAVAILABLE');return response.json()};
     const listLessons=async()=>{
       const sequence=++action;loading();
@@ -446,6 +454,7 @@
           const item=data.lessons.find(row=>row.id===button.dataset.academyLesson);
           button.addEventListener('click',()=>{if(current()&&item)readLesson(item)});
         }
+        learning=window.HydrolandAcademyLearning?.mount(panel,{enrollmentId,current,manifest:data});
       }catch{if(action===sequence)denied()}
     };
     const readLesson=async(item)=>{
@@ -454,7 +463,7 @@
         const lesson=await json(lessonPath);
         if(!current()||action!==sequence)return;
         if(lesson?.id!==item.id||lesson.contentHash!==item.contentHash)throw Error('ACADEMY_REVISION_CHANGED');
-        uiLocale.setHTML(panel,uiLocale.html`<h4>${esc(lesson.title)}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere" data-academy-text>${esc(lesson.text)}</p><p>إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.</p>${lesson.hasPdf?uiLocale.html`<button type="button" data-academy-pdf>تحميل PDF الخاص</button>`:''}${item.acknowledgedAt?uiLocale.html`<p>تم تسجيل إقرار القراءة</p>`:uiLocale.html`<button type="button" data-academy-ack>أقر بقراءة هذه النسخة من الدرس</button>`}<button type="button" data-academy-back>العودة إلى قائمة الدروس</button><button type="button" data-academy-close>إغلاق الدروس</button>`);
+        uiLocale.setHTML(panel,uiLocale.html`<h4>${esc(lesson.title)}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere" data-academy-text>${esc(lesson.text)}</p><p>إقرار القراءة لا يثبت الحضور أو المهارة أو إتمام الدورة ولا يصدر شهادة.</p>${lesson.hasPdf?uiLocale.html`<button type="button" data-academy-pdf>تحميل PDF الخاص</button>`:''}${lesson.hasMedia?uiLocale.html`<button type="button" data-academy-media>فتح الوسائط الخاصة</button><div data-academy-media-view></div>`:''}${item.acknowledgedAt?uiLocale.html`<p>تم تسجيل إقرار القراءة</p>`:uiLocale.html`<button type="button" data-academy-ack>أقر بقراءة هذه النسخة من الدرس</button>`}<button type="button" data-academy-back>العودة إلى قائمة الدروس</button><button type="button" data-academy-close>إغلاق الدروس</button>`);
         panel.querySelector('[data-academy-back]').addEventListener('click',()=>{if(current())listLessons()});
         const ack=panel.querySelector('[data-academy-ack]');
         ack?.addEventListener('click',async()=>{
@@ -478,6 +487,21 @@
             try{link.href=url;link.download='academy-lesson.pdf';panel.append(link);link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),0)}
           }catch{if(action===sequence)denied()}
           finally{if(current()&&action===sequence)pdf.disabled=false}
+        });
+        const media=panel.querySelector('[data-academy-media]');
+        media?.addEventListener('click',async()=>{
+          if(!current()||action!==sequence||media.disabled)return;media.disabled=true;
+          try{
+            const response=await auth.authorizedFetch(lessonPath+'/media',{cache:'no-store'}),mime=(response.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+            if(!response.ok||!['application/pdf','video/mp4','video/webm'].includes(mime))throw Error('ACADEMY_UNAVAILABLE');
+            const blob=await response.blob();if(!current()||action!==sequence)return;
+            if(!blob.size||blob.size>8388608)throw Error('ACADEMY_UNAVAILABLE');
+            const bytes=new Uint8Array(await blob.slice(0,16).arrayBuffer());if(!current()||action!==sequence)return;
+            if(mime==='application/pdf'&&String.fromCharCode(...bytes.slice(0,5))!=='%PDF-'||mime==='video/mp4'&&String.fromCharCode(...bytes.slice(4,8))!=='ftyp'||mime==='video/webm'&&[0x1a,0x45,0xdf,0xa3].some((value,index)=>bytes[index]!==value))throw Error('ACADEMY_UNAVAILABLE');
+            const url=URL.createObjectURL(blob);privateUrls.add(url);const view=panel.querySelector('[data-academy-media-view]');
+            if(mime==='application/pdf'){const link=document.createElement('a');link.href=url;link.download='academy-private-media.pdf';uiLocale.setText(link,'تحميل PDF الخاص');view.replaceChildren(link)}
+            else{const video=document.createElement('video');video.controls=true;video.preload='metadata';video.setAttribute('playsinline','');video.src=url;video.style.maxWidth='100%';video.style.width='100%';view.replaceChildren(video)}
+          }catch{if(action===sequence)denied()}
         });
       }catch{if(action===sequence)denied()}
     };
@@ -518,11 +542,14 @@
       section.querySelector('[data-training-active]').textContent=String(active);
       section.querySelector('[data-training-completed]').textContent=String(completed);
       section.querySelector('[data-training-progress]').textContent=average+'%';
-      uiLocale.setHTML(list, enrollments.length?enrollments.map(item=>{const progress=Math.max(0,Math.min(100,Number(item.record?.progressPercent||0)));return uiLocale.html`<article class="hl-course"><div class="hl-course-top"><div><b>${esc(item.courseCode)}</b><small>${uiLocale.label(label(item.status))}</small></div><span>${progress}%</span></div><div class="hl-progress"><i style="width:${progress}%"></i></div><small>${uiLocale.label(item.instructorAccountId?'تم تعيين المدرب':'بانتظار تعيين المدرب')}</small>${item.storeCourseOfferId?uiLocale.html`<button type="button" data-account-invoices data-invoice-type="TRAINING_ENROLLMENT" data-invoice-source="${esc(item.id)}">فاتورة العملية</button>`:''}${item.storeCourseOfferId&&item.status==='ACTIVE'?uiLocale.html`<button type="button" data-academy-open="${esc(item.id)}">دروس الأكاديمية</button>`:''}</article>`;}).join(''):uiLocale.html`<p>لا توجد دورات مسجلة على حسابك حتى الآن.</p>`);
+      uiLocale.setHTML(list, enrollments.length?enrollments.map(item=>{const progress=Math.max(0,Math.min(100,Number(item.record?.progressPercent||0)));return uiLocale.html`<article class="hl-course"><div class="hl-course-top"><div><b>${esc(item.courseCode)}</b><small>${uiLocale.label(label(item.status))}</small></div><span>${progress}%</span></div><div class="hl-progress"><i style="width:${progress}%"></i></div><small>${uiLocale.label(item.instructorAccountId?'تم تعيين المدرب':'بانتظار تعيين المدرب')}</small>${item.storeCourseOfferId?uiLocale.html`<button type="button" data-account-invoices data-invoice-type="TRAINING_ENROLLMENT" data-invoice-source="${esc(item.id)}">فاتورة العملية</button>`:''}${item.storeCourseOfferId&&item.status==='ACTIVE'?uiLocale.html`<button type="button" data-academy-open="${esc(item.id)}">دروس الأكاديمية</button>`:item.storeCourseOfferId?uiLocale.html`<button type="button" data-academy-results="${esc(item.id)}">نتائج اختبارات الأكاديمية</button>`:''}</article>`;}).join(''):uiLocale.html`<p>لا توجد دورات مسجلة على حسابك حتى الآن.</p>`);
+      window.HydrolandAcademyLearning?.mountCatalog(list,{current:studentCurrent,onEnrolled:()=>load('student')});
     }catch(error){if(studentCurrent())uiLocale.setHTML(list, uiLocale.html`<p>${uiLocale.messageHTML(error instanceof Error?localErrorMessage(error):uiLocale.message('تعذر تحميل بيانات التدريب'))}</p>`);}
   }
   document.addEventListener('click',event=>{const button=event.target.closest?.('[data-hl-action="training"],[data-training-open]');if(!button)return;event.preventDefault();section.scrollIntoView({behavior:shortcutScrollBehavior(),block:'start'});if(!auth?.isAuthenticated()){const list=section.querySelector('[data-training-list]');if(list)uiLocale.setHTML(list, uiLocale.html`<p>سجل الدخول لعرض بيانات التدريب.</p>`);return}const instructor=Boolean(button.closest?.('.hl-role-dashboard[data-role="instructor"]'));load(instructor?'instructor':undefined);});
   section.addEventListener('click',async event=>{
+    const history=event.target.closest?.('[data-academy-results]');
+    if(history){const card=history.closest('.hl-course'),session=auth.getSessionVersion?.(),version=certificateVersion;card.querySelector('[data-academy-history]')?.remove();window.HydrolandAcademyLearning?.mountHistory(card,{enrollmentId:history.dataset.academyResults,current:()=>version===certificateVersion&&session===auth.getSessionVersion?.()&&section.dataset.trainingMode==='student'});return}
     const academy=event.target.closest?.('[data-academy-open]');
     if(academy){await openAcademy(academy.closest('.hl-course'),academy.dataset.academyOpen);return}
     if(event.target.closest?.('[data-training-my-certificates]')){await load('student-certificates');return}
@@ -558,6 +585,7 @@
   document.addEventListener('hydroland:portal-cleared',()=>{certificateVersion++;if(['professional-certificates','student-certificates'].includes(section.dataset.trainingMode))section.querySelector('[data-training-list]').textContent=''});
   document.addEventListener('hydroland:role-changed',()=>{if(section.dataset.trainingMode==='student-certificates'&&certificatePortalRole!==window.HydrolandPortalAccess?.getCurrentRole?.()){certificateVersion++;section.querySelector('[data-training-list]').textContent=''}if(window.HydrolandPortalAccess?.getCurrentRole?.()!=='instructor'){if(section.dataset.trainingMode==='professional-certificates'){certificateVersion++;section.querySelector('[data-training-list]').textContent=''}if(section.dataset.trainingMode==='professional-plan'){planVersion++;planEnrollment=null;section.querySelector('[data-training-list]').textContent=''}}});
   for(const event of ['hydroland:session-cleared','hydroland:portal-cleared','hydroland:role-changed','hydroland:auth-changed','hydroland:session-refreshed'])document.addEventListener(event,clearAcademy);
+  document.addEventListener('hydroland:workspace-selected',event=>{const target=event.detail?.target;const within=target instanceof Element&&(target===section||section.contains(target)||target.matches('#training')||target.classList.contains('hl-managed-service-root')&&target.contains(section));if(!within)clearAcademy()});
   window.addEventListener('pagehide',clearAcademy);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAcademy()});
   document.addEventListener('hydroland:auth-changed',()=>load(requestedMode));

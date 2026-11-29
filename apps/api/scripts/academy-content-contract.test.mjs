@@ -39,3 +39,17 @@ test('acknowledgement only accepts exact content digest and explicit consent, no
   assert.equal(parseAcademyAcknowledgement({expectedContentHash:hash,acknowledged:true}),hash);
   for(const input of [{expectedContentHash:hash,acknowledged:false},{expectedContentHash:'bad',acknowledged:true},{expectedContentHash:hash,acknowledged:true,status:'COMPLETED'},{expectedContentHash:hash,acknowledged:true,progressPercent:100}]) assert.throws(()=>parseAcademyAcknowledgement(input),AcademyContentError);
 });
+test('private media and reviewed catalog policies bind exact immutable curriculum hashes',()=>{
+ const mediaAssetId='be66b527-5042-40f6-8e79-b09c6bb2b565',mediaHash=academyHash('synthetic private media');
+ const draft=parse({...fixture(),lessons:[{title:'Private clip',mediaAssetId,mediaHash}]});
+ assert.equal(draft.lessons[0].mediaHash,mediaHash);
+ assert.notEqual(draft.lessons[0].contentHash,academyLessonHash({...draft.lessons[0],mediaHash:academyHash('another clip')}));
+ const bound={...draft,catalogCourseId:'b4a3ddc6-2adc-4a55-9a44-953bfbc65adf',catalogHash:academyHash('reviewed policy')};
+ assert.notEqual(academyCurriculumHash(bound),draft.contentHash);
+ assert.notEqual(academyCurriculumHash(bound),academyCurriculumHash({...bound,catalogHash:academyHash('changed policy')}));
+ for(const lesson of [{title:'Incomplete',mediaAssetId},{title:'Incomplete',mediaHash},{title:'Malformed',mediaAssetId:'------------------------------------',mediaHash},{title:'Malformed',mediaAssetId,mediaHash:'bad'}])assert.throws(()=>parse({...fixture(),lessons:[lesson]}),AcademyContentError);
+ // Adding nullable media columns must preserve hashes of already published text/PDF.
+ const legacy={sequence:1,title:'Legacy lesson',text:'Existing text',pdfHash:null};
+ assert.equal(academyLessonHash(legacy),academyLessonHash({...legacy,mediaAssetId:null,mediaHash:null}));
+ assert.equal(academyCurriculumHash({...draft,catalogCourseId:null,catalogHash:null}),draft.contentHash);
+});

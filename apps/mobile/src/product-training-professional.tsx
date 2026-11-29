@@ -5,6 +5,7 @@ import {useProduct} from './product-context';
 import {useProductAction, useProductResource} from './product-hooks';
 import {date, object, rows, Row, text} from './product-model';
 import {Facts, State} from './product-record-ui';
+import {AcademyProfessionalLearning} from './product-academy-learning';
 import {Button, Card, Choices, Field, Notice, Paragraph, Resource, Toggle} from './product-ui';
 
 export function ProfessionalTraining() {
@@ -44,6 +45,7 @@ function Plan({enrollmentId}: {enrollmentId: string}) {
     {Array.isArray(plan.completionReasons) ? plan.completionReasons.map(value => <Paragraph key={String(value)}>{String(value)}</Paragraph>) : null}
   </Card>
     <Standards key={text(data.data?.standards.updatedAt, enrollmentId)} enrollmentId={enrollmentId} data={object(data.data?.standards)} refresh={() => void data.refresh()}/>
+    <AcademyProfessionalLearning enrollmentId={enrollmentId}/>
     <Notice error={action.error} message={action.message}/>
     {plan.canEdit === true ? <Card title={t('إضافة مهارة للخطة', 'Add a plan skill')}>
       <Choices testID="plan-stage" label={t('المرحلة', 'Stage')} value={stageId} onChange={setStageId} options={[{value: '', label: t('مرحلة جديدة', 'New stage')}, ...stages.map(stage => ({value: text(stage.id), label: text(stage.stageType)}))]}/>

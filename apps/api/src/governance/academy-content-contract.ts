@@ -42,7 +42,7 @@ function privatePdf(value: unknown): Buffer | null {
 
 export type AcademyLessonDraft = {
   sequence: number; title: string; text: string | null;
-  pdfBytes: Buffer | null; pdfHash: string | null; contentHash: string;
+  pdfBytes: Buffer | null; pdfHash: string | null; mediaAssetId: string | null; mediaHash: string | null; contentHash: string;
 };
 
 export type AcademyCurriculumDraft = {
@@ -50,13 +50,13 @@ export type AcademyCurriculumDraft = {
   lessons: AcademyLessonDraft[]; contentHash: string;
 };
 
-export function academyLessonHash(lesson: Pick<AcademyLessonDraft, 'sequence'|'title'|'text'|'pdfHash'>): string {
-  return academyHash(JSON.stringify({sequence: lesson.sequence, title: lesson.title, text: lesson.text, pdfHash: lesson.pdfHash}));
+export function academyLessonHash(lesson: Pick<AcademyLessonDraft, 'sequence'|'title'|'text'|'pdfHash'> & {mediaAssetId?:string|null;mediaHash?:string|null}): string {
+  return academyHash(JSON.stringify({sequence: lesson.sequence, title: lesson.title, text: lesson.text, pdfHash: lesson.pdfHash,...(lesson.mediaAssetId?{mediaAssetId:lesson.mediaAssetId,mediaHash:lesson.mediaHash}:{})}));
 }
 
-export function academyCurriculumHash(draft: Pick<AcademyCurriculumDraft, 'title'|'rightsReference'|'rightsValidUntil'> & {lessons: {sequence: number; contentHash: string}[]}): string {
+export function academyCurriculumHash(draft: Pick<AcademyCurriculumDraft, 'title'|'rightsReference'|'rightsValidUntil'> & {catalogCourseId?:string|null;catalogHash?:string|null;lessons: {sequence: number; contentHash: string}[]}): string {
   return academyHash(JSON.stringify({schemaVersion: 1, title: draft.title, rightsReference: draft.rightsReference,
-    rightsValidUntil: draft.rightsValidUntil.toISOString(), lessons: draft.lessons.map(lesson => ({sequence: lesson.sequence, contentHash: lesson.contentHash}))}));
+    rightsValidUntil: draft.rightsValidUntil.toISOString(),...(draft.catalogCourseId?{catalogCourseId:draft.catalogCourseId,catalogHash:draft.catalogHash}:{}), lessons: draft.lessons.map(lesson => ({sequence: lesson.sequence, contentHash: lesson.contentHash}))}));
 }
 
 export function parseAcademyCurriculumDraft(input: unknown, now = new Date()): AcademyCurriculumDraft {
@@ -67,14 +67,17 @@ export function parseAcademyCurriculumDraft(input: unknown, now = new Date()): A
   if (!Array.isArray(body.lessons) || body.lessons.length < 1 || body.lessons.length > ACADEMY_MAX_LESSONS) return fail('A bounded ordered lesson list is required.');
   let totalPdfBytes = 0;
   const lessons = body.lessons.map((inputLesson, i): AcademyLessonDraft => {
-    const lesson = object(inputLesson, ['title','text','pdfBase64']);
+    const lesson = object(inputLesson, ['title','text','pdfBase64','mediaAssetId','mediaHash']);
     const title = text(lesson.title, 'lesson title', 200);
     const plainText = lesson.text === undefined || lesson.text === null ? null : text(lesson.text, 'lesson text', 16000);
     const pdfBytes = privatePdf(lesson.pdfBase64);
-    if (!plainText && !pdfBytes) return fail('A lesson requires text or a PDF.');
+    const mediaAssetId=lesson.mediaAssetId===undefined||lesson.mediaAssetId===null?null:text(lesson.mediaAssetId,'media asset id',100);
+    const mediaHash=lesson.mediaHash===undefined||lesson.mediaHash===null?null:text(lesson.mediaHash,'media hash',64);
+    if((mediaAssetId===null)!==(mediaHash===null)||mediaAssetId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(mediaAssetId)||mediaHash&&!/^[a-f0-9]{64}$/.test(mediaHash))return fail('An exact private media source is required.');
+    if (!plainText && !pdfBytes && !mediaAssetId) return fail('A lesson requires text, a PDF, or reviewed private media.');
     totalPdfBytes += pdfBytes?.length ?? 0;
     if (totalPdfBytes > ACADEMY_MAX_TOTAL_PDF_BYTES) return fail('Curriculum PDF budget exceeded.');
-    const row = {sequence: i+1, title, text: plainText, pdfBytes, pdfHash: pdfBytes ? academyHash(pdfBytes) : null};
+    const row = {sequence: i+1, title, text: plainText, mediaAssetId,mediaHash,pdfBytes, pdfHash: pdfBytes ? academyHash(pdfBytes) : null};
     return {...row, contentHash: academyLessonHash(row)};
   });
   const result = {title, rightsReference, rightsValidUntil, lessons};

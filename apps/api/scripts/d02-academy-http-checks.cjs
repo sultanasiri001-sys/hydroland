@@ -23,7 +23,9 @@ async function main() {
     await check('anonymous, student, viewer and foreign center cannot author or inspect private drafts', async()=>{
       other=await f.actor('academy-foreign-manager','DIVE_CENTER');
       await db.organizationMember.create({data:{organizationId:f.foreign.id,accountId:other.id,role:'ADMIN',status:'ACTIVE'}});
-      for(const actor of [null,f.participant,f.viewer,other,f.reviewer])denied(await call(actor,draftPath,'POST',draftInput),actor?[403]:[401]);
+      // Verified top administrators may now author No-Code academy content;
+      // publication still requires a distinct, independently scoped person.
+      for(const actor of [null,f.participant,f.viewer,other])denied(await call(actor,draftPath,'POST',draftInput),actor?[403]:[401]);
       version=ok(await call(f.centerOwner,draftPath,'POST',draftInput));assert.equal(version.state,'DRAFT');
       assert.equal(version.version,1);
       assert.deepEqual(ok(await call(f.centerOwner,draftPath,'POST',draftInput)),version);
