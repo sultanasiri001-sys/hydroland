@@ -4056,7 +4056,7 @@ model AcademyCurriculumVersion {
   lessons AcademyLesson[]
   bindings AcademyEnrollmentBinding[]
   @@unique([offerId,version])
-  @@index([centerOrganizationId,state,createdAt])
+  @@index([centerOrganizationId,state,createdAt], map:"AcademyCurriculum_center_state_created_idx")
 }
 
 model AcademyLesson {
