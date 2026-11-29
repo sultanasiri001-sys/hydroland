@@ -116,7 +116,7 @@ async function run(tx) {
   await worker.deliver(queued);
   assert.equal(recorded.length,0,'An organizational draft must never reach the transport');
   const deferred = await tx.customerNoticeEmail.findUniqueOrThrow({where:{id:queued.id}});
-  assert.equal(deferred.state,'PENDING');assert.equal(deferred.firstAttemptAt,null);assert.equal(deferred.providerMessageId,null);
+  assert.equal(deferred.state,'WAITING_INVOICE');assert.equal(deferred.firstAttemptAt,null);assert.equal(deferred.providerMessageId,null);
   assert(deferred.nextAttemptAt > new Date());
   assert.equal(deferred.createdAt.getTime(),queued.createdAt.getTime());
   assert.deepEqual(await tx.customerNoticeEmailBudget.findMany(),budgetBefore,'Draft deferral must not charge the mail budget');
@@ -136,7 +136,12 @@ async function run(tx) {
   assert.equal(await tx.organizationBookingInvoiceFinalization.count({where:{paymentId:legacyIssued.payment.id}}),0);
   assert.deepEqual(await counts(legacyIssued.payment.id),[1,1],'Previously issued organization invoices need no replacement finalization');
   await worker.deliver(await tx.customerNoticeEmail.findFirstOrThrow({where:mailWhere(legacyIssued.payment.id)}));
-  assert.equal(recorded.length,2,'The worker must continue to accept a native-issued legacy invoice');
+  assert.equal(recorded.length,1,'A native-issued invoice without its original must wait instead of sending only a link');
+  assert.equal((await tx.customerNoticeEmail.findFirstOrThrow({where:mailWhere(legacyIssued.payment.id)})).state,'WAITING_DOCUMENT');
+  await original.attach(accountant.id,legacyIssued.key,legacyIssued.invoice.number,file);
+  await worker.deliver(await tx.customerNoticeEmail.findFirstOrThrow({where:mailWhere(legacyIssued.payment.id)}));
+  assert.equal(recorded.length,2,'The worker sends the native-issued legacy invoice once its original exists');
+  assert.deepEqual(recorded[1].invoiceDocument.bytes,bytes);assert.equal(recorded[1].invoiceDocument.sha256,sha256);
 
   const order = await tx.storeOrder.create({data:{accountId:buyer.id,totalMinor:10000}});
   const storePayment = await tx.storePayment.create({data:{orderId:order.id,accountId:buyer.id,amountMinor:10000,idempotencyKey:randomUUID()}});
@@ -153,7 +158,7 @@ async function run(tx) {
   try {
     try {await prisma.$transaction(async tx=>{await run(tx);throw rollback;},{timeout:60000,isolationLevel:'Serializable'});}
     catch(error){if(error!==rollback)throw error;}
-    console.log('PASS B12 invoice notice: draft PDF = 0, accountant finalization = 1, replay = 1; legacy draft held without send or budget and resumed once; legacy issued, personal and store behavior preserved.');
+    console.log('PASS B12 invoice notice: draft PDF = 0, accountant finalization = 1, replay = 1; legacy draft held without send or budget and resumed once; legacy issued waits for its original, then sends exact bytes; personal and store notice identity preserved.');
   } finally {
     await prisma.$disconnect();
     for(const key of environmentKeys){if(priorEnvironment[key]===undefined)delete process.env[key];else process.env[key]=priorEnvironment[key];}

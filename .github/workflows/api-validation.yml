@@ -246,6 +246,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261126081500_organization_invoice_notice_finalization/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261123034000_session_push_registration/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261127113000_customer_notice_channels/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261129073000_customer_invoice_email_original/migration.sql
           node apps/api/scripts/organization-invoice-notice-db.cjs
       - name: Goods original-contract checkout and collection through real HTTP routes
         env:
@@ -910,6 +911,7 @@ jobs:
         run: node apps/api/scripts/auth-email-outbox-db-e2e.mjs
       - name: Customer booking and invoice email PostgreSQL E2E
         env:
+          NODE_ENV: test
           DATABASE_URL: postgresql://hydroland:hydroland@localhost:5433/commerce_notice_test
         run: |
           psql postgresql://hydroland:hydroland@localhost:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE commerce_notice_test'
@@ -918,7 +920,9 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261122233000_customer_notification_email/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261123034000_session_push_registration/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261127113000_customer_notice_channels/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261129073000_customer_invoice_email_original/migration.sql
           node apps/api/scripts/customer-notice-email-db-e2e.mjs
+          node apps/api/scripts/customer-invoice-original-email-db-e2e.mjs
           node apps/api/scripts/customer-email-delivery-db-e2e.mjs
           node apps/api/scripts/sms-dlr-db-e2e.mjs
           node apps/api/scripts/push-session-db-e2e.mjs
