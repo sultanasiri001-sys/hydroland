@@ -2,7 +2,7 @@ import {reconcileCustomerEmail} from './reconcile-customer-email.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const url=new URL(process.env.DATABASE_URL||'postgresql://missing');
@@ -54,6 +54,12 @@ try{
   assert.equal((await db.customerNoticeEmail.findFirstOrThrow({where:{sourceId:booking.id}})).state,'PROVIDER_ACCEPTED');
 
   const order=await db.storeOrder.create({data:{accountId:buyer.id,totalMinor:500}});
+  const seller=await fixtureAccount();
+  const center=await db.organization.create({data:{ownerId:seller.id,displayName:'Fixture center',kind:'DIVE_CENTER',status:'ACTIVE'}});
+  await db.organizationMember.create({data:{organizationId:center.id,accountId:seller.id,status:'ACTIVE',role:'OWNER'}});
+  await db.roleAssignment.create({data:{accountId:seller.id,role:'DIVE_CENTER',status:'ACTIVE'}});
+  const product=await db.storeProduct.create({data:{organizationId:center.id,sku:randomUUID(),nameAr:'Synthetic invoice item',priceMinor:500}});
+  await db.storeOrderItem.create({data:{orderId:order.id,productId:product.id,quantity:1,unitPriceMinor:500,contractSnapshot:{issuer:{organizationId:center.id}}}});
   const payment=await db.storePayment.create({data:{orderId:order.id,accountId:buyer.id,amountMinor:500,idempotencyKey:randomUUID()}});
   const invoice=await db.storeInvoice.create({data:{paymentId:payment.id,number:'test-'+randomUUID(),status:'DRAFT'}});
   const invoiceNotices=()=>db.notification.findMany({where:{type:'INVOICE_ISSUED',accountId:buyer.id,payload:{path:['sourceId'],equals:order.id}}});
@@ -68,11 +74,17 @@ try{
   process.env.HYDROLAND_EMAIL_TEST_RECIPIENT=other.email;
   await worker().poll();assert.equal(requests.length,2,'Trial must never reroute another customer’s invoice');
   delete process.env.HYDROLAND_EMAIL_TEST_RECIPIENT;
+  const {PDFDocument}=require('pdf-lib');
+  const pdf=await PDFDocument.create();pdf.addPage();
+  const file={buffer:Buffer.from(await pdf.save()),mimetype:'application/pdf'};
+  await invoices.attach(seller.id,key,invoice.number,file);
   await db.customerNoticeEmail.updateMany({where:{sourceId:order.id},data:{nextAttemptAt:new Date(0)}});
   await Promise.all([worker().poll(),worker().poll()]);
   assert.equal(requests.length,3);
   const delivered=requests.at(-1).body;
   assert.deepEqual(delivered.to,[buyer.email]);assert.match(delivered.subject,/صدرت فاتورتك/);
+  assert.deepEqual(Buffer.from(delivered.attachments[0].content,'base64'),file.buffer);
+  assert.equal((await db.customerNoticeEmail.findFirstOrThrow({where:{sourceId:order.id}})).invoiceDocumentSha256,createHash('sha256').update(file.buffer).digest('hex'));
   const link=new URL(delivered.text.split('\n').at(-1));
   assert.equal(link.origin,'https://web.example.invalid');
   const params=new URLSearchParams(link.hash.slice(1));
@@ -80,20 +92,13 @@ try{
   await worker().poll();assert.equal(requests.length,3);
 
   // An attached original and an issued native invoice describe the same purchase.
-  await db.accountInvoiceDocument.create({data:{...key,sellerId:'fixture',number:invoice.number,content:Buffer.from('%PDF-fixture'),sha256:'fixture',attachedBy:buyer.id}});
+  await invoices.attach(seller.id,key,invoice.number,file);
   assert.equal((await invoiceNotices()).length,1);
   assert.equal(await db.customerNoticeEmail.count({where:{sourceId:order.id}}),1);
   // The real seller upload is itself an issuance event, including a first PDF on a draft.
-  const seller=await fixtureAccount();
-  const center=await db.organization.create({data:{ownerId:seller.id,displayName:'Fixture center',kind:'DIVE_CENTER',status:'ACTIVE'}});
-  await db.organizationMember.create({data:{organizationId:center.id,accountId:seller.id,status:'ACTIVE',role:'OWNER'}});
-  await db.roleAssignment.create({data:{accountId:seller.id,role:'DIVE_CENTER',status:'ACTIVE'}});
   const tripPayment=await db.payment.create({data:{bookingId:booking.id,accountId:buyer.id,amountMinor:500,idempotencyKey:randomUUID(),
     status:'CAPTURED',contractSnapshot:{issuer:{organizationId:center.id}}}});
   const docKey={sourceType:'TRIP_PAYMENT',sourceId:tripPayment.id};
-  const {PDFDocument}=require('pdf-lib');
-  const pdf=await PDFDocument.create();pdf.addPage();
-  const file={buffer:Buffer.from(await pdf.save()),mimetype:'application/pdf'};
   const number='PDF-'+randomUUID();
   await invoices.attach(seller.id,docKey,number,file);
   await invoices.attach(seller.id,docKey,number,file);
@@ -140,5 +145,5 @@ try{
   const ledger=await db.$queryRaw`SELECT "reservedHalalas" FROM "CustomerNoticeEmailBudget"`;
   assert.deepEqual(ledger,[{reservedHalalas:12}]); assert.equal(requests.length,6);
   console.log('PASS booking and invoice: source, recipient inbox, budgeted send, stored provider ID, matched delivery receipt, single audit, unchanged cost on replay.');
-  console.log('PASS: customer inbox, booking email, issued invoice link, recipient isolation, restricted trial, concurrent workers and replay.');
+  console.log('PASS: customer inbox, booking email, issued invoice original PDF and link, recipient isolation, restricted trial, concurrent workers and replay.');
 }finally{await db.$disconnect();provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));}

@@ -2,6 +2,8 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { IntegrationService } from './integration.service';
 import { assertAuthEmailRecipient, emailTrialRecipient } from '../auth/email-trial-policy';
+import { createHash } from 'node:crypto';
+import { InvoiceEmailDocument } from './customer-notice-invoice-document';
 
 export type AuthEmailPurpose='VERIFY_EMAIL'|'RESET_PASSWORD';
 export type AuthEmailDelivery={provider:'RESEND';messageId:string};
@@ -79,10 +81,14 @@ export class EmailDeliveryService {
     return this.sendTransactional(configuration,input.to,'تقرير إدارات هيدرولاند | عبدالله',input.text,html,`hydroland-report/${input.notificationId}`);
   }
 
-  async sendCustomerNotice(input:{id:string;to:string;event:'BOOKING_CONFIRMED'|'INVOICE_ISSUED';sourceType:string;sourceId:string}){
+  async sendCustomerNotice(input:{id:string;to:string;event:'BOOKING_CONFIRMED'|'INVOICE_ISSUED';sourceType:string;sourceId:string;invoiceDocument?:InvoiceEmailDocument}){
     const config=this.configuration();
     assertAuthEmailRecipient(input.to);
     const invoice=input.event==='INVOICE_ISSUED';
+    const document=input.invoiceDocument;
+    if (invoice ? !document || !Buffer.isBuffer(document.bytes) || document.bytes.length < 5 || document.bytes.length > 5_000_000
+      || document.bytes.subarray(0,5).toString('ascii') !== '%PDF-'
+      || createHash('sha256').update(document.bytes).digest('hex') !== document.sha256 : document !== undefined) throw new ReportEmailError('PERMANENT');
     const subject=invoice?'صدرت فاتورتك في هيدرولاند':'تم تأكيد حجزك في هيدرولاند';
     const action=invoice?'فتح الفاتورة':'عرض إشعار الحجز';
     const url=new URL(config.origin.toString());
@@ -91,17 +97,18 @@ export class EmailDeliveryService {
     url.hash=link.toString();
     const text=subject+'\n'+action+' بعد تسجيل الدخول إلى حسابك:\n'+url.href;
     const html=`<!doctype html><html lang="ar" dir="rtl"><body><h1>${subject}</h1><p>سجّل الدخول إلى حسابك في هيدرولاند لعرض التفاصيل.</p><p><a href="${escapeHtml(url.href)}">${action}</a></p></body></html>`;
-    return this.sendTransactional(config,input.to,subject,text,html,`hydroland-customer/${input.id}`,4_000);
+    const attachments=document ? [{filename:'invoice.pdf',content:document.bytes.toString('base64'),content_type:'application/pdf'}] : undefined;
+    return this.sendTransactional(config,input.to,subject,text,html,`hydroland-customer/${input.id}`,4_000,attachments);
   }
 
-  private async sendTransactional(config:{apiKey:string;from:string},to:string,subject:string,text:string,html:string,key:string,timeoutMs=8_000):Promise<AuthEmailDelivery>{
+  private async sendTransactional(config:{apiKey:string;from:string},to:string,subject:string,text:string,html:string,key:string,timeoutMs=8_000,attachments?:Array<{filename:string;content:string;content_type:string}>):Promise<AuthEmailDelivery>{
     const {apiKey,from}=config;
     let endpoint:URL;
     try{endpoint=new URL('/emails',process.env.RESEND_API_BASE_URL?.trim()||'https://api.resend.com');}catch{throw new ReportEmailError('PERMANENT');}
     const localTest=process.env.NODE_ENV==='test'&&endpoint.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname);
     if(endpoint.username||endpoint.password||endpoint.origin!=='https://api.resend.com'&&!localTest)throw new ReportEmailError('PERMANENT');
     let response:Response;
-    try{response=await fetch(endpoint,{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json','Idempotency-Key':key,Accept:'application/json'},body:JSON.stringify({from,to:[to],subject,text,html}),signal:AbortSignal.timeout(timeoutMs)});}catch{await this.integrations.recordProviderSignal('EMAIL','PROVIDER_FAILURE');throw new ReportEmailError('UNCERTAIN');}
+    try{response=await fetch(endpoint,{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json','Idempotency-Key':key,Accept:'application/json'},body:JSON.stringify({from,to:[to],subject,text,html,...(attachments?{attachments}:{})}),signal:AbortSignal.timeout(timeoutMs)});}catch{await this.integrations.recordProviderSignal('EMAIL','PROVIDER_FAILURE');throw new ReportEmailError('UNCERTAIN');}
     if(!response.ok){if(response.status===401||response.status===403||response.status===408||response.status===429||response.status>=500)await this.integrations.recordProviderSignal('EMAIL','PROVIDER_FAILURE');await response.body?.cancel();throw new ReportEmailError(response.status===429||response.status>=500?'RETRYABLE':'PERMANENT');}
     try{
       const reader=response.body?.getReader();if(!reader)throw new Error();const parts:Uint8Array[]=[];let size=0;

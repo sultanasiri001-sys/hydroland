@@ -3836,6 +3836,7 @@ model CustomerNoticeEmail {
   attempts Int @default(0)
   firstAttemptAt DateTime?
   recipientHash String?
+  invoiceDocumentSha256 String?
   providerMessageId String?
   nextAttemptAt DateTime @default(dbgenerated("timezone('UTC', CURRENT_TIMESTAMP)"))
   createdAt DateTime @default(dbgenerated("timezone('UTC', CURRENT_TIMESTAMP)"))

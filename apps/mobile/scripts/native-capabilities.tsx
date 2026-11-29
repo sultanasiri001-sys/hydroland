@@ -1,7 +1,8 @@
 /** QA-only adapter probe. Root copies this file into a disposable QA route.
  * It is not a production route and never contacts HTTP or uses an account. */
 import {useRef,useState} from 'react';
-import {Pressable,Text,View} from 'react-native';
+import {Pressable,ScrollView,Text} from 'react-native';
+import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import {AESEncryptionKey,AESKeySize,AESSealedData,aesEncryptAsync,aesDecryptAsync,randomUUID} from 'expo-crypto';
 import {Directory,File,Paths} from 'expo-file-system';
@@ -53,5 +54,15 @@ export default function NativeCapabilities(){
    running.current=false;setResult(failure?'FAIL '+failure:'PASS');
   }
  };
- return <View style={{padding:24,gap:20,flex:1,backgroundColor:'#061826'}}><Text style={{color:'#ffffff',fontSize:20}}>HYDROLAND synthetic native capability check</Text><Pressable testID="native-capabilities-run" accessibilityRole="button" onPress={run} style={{padding:16,backgroundColor:'#44d7e8',borderRadius:12}}><Text style={{color:'#061826',fontSize:18,fontWeight:'700'}}>Run local capability check</Text></Pressable><Text testID="native-capabilities-result" accessibilityLiveRegion="polite" style={{color:'#ffffff',fontSize:24,fontWeight:'700'}}>{result}</Text></View>;
+ // This route is copied into a headerless QA build. Keep system bars/notches
+ // outside its content, including landscape, and let large text scroll.
+ return <SafeAreaProvider style={{flex:1,backgroundColor:'#061826'}}>
+  <SafeAreaView style={{flex:1}} edges={['top','right','bottom','left']}>
+   <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={{padding:24,gap:20,flexGrow:1}}>
+    <Text accessibilityRole="header" style={{color:'#ffffff',fontSize:20}}>HYDROLAND synthetic native capability check</Text>
+    <Pressable testID="native-capabilities-run" accessibilityRole="button" onPress={run} style={{padding:16,backgroundColor:'#44d7e8',borderRadius:12}}><Text style={{color:'#061826',fontSize:18,fontWeight:'700'}}>Run local capability check</Text></Pressable>
+    <Text testID="native-capabilities-result" accessibilityLiveRegion="polite" style={{color:'#ffffff',fontSize:24,fontWeight:'700'}}>{result}</Text>
+   </ScrollView>
+  </SafeAreaView>
+ </SafeAreaProvider>;
 }
