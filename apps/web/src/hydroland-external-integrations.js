@@ -4,6 +4,7 @@
   if (!host) return;
   const panel = document.createElement('section');
   panel.className = 'hl-external-integrations';
+  panel.id = 'external-integrations';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'إدارة الربط والتكاملات الخارجية');
   panel.innerHTML = `
