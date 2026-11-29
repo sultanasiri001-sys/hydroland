@@ -4,7 +4,7 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../admin/admin.guard';
 import { DatabaseService } from '../database/database.service';
 import { AuditService } from '../audit/audit.service';
-import { requireVerifiedAdmin } from '../admin/admin-authorization';
+import { lockAdminIdentities, requireVerifiedAdmin } from '../admin/admin-authorization';
 
 type RecordValue = {
   id: string; name: string; category: string; baseUrl: string;
@@ -109,6 +109,7 @@ export class ExternalIntegrationRegistryController {
       createdBy: request.auth.accountId, createdAt: now, updatedAt: now,
     };
     await this.db.serializable(async tx => {
+      await lockAdminIdentities(tx, request.auth.accountId);
       await tx.operationalSetting.create({ data: { key: PREFIX + id, value: entry } });
       await this.audit.record({ actorId: request.auth.accountId,
         action: 'EXTERNAL_INTEGRATION_DRAFT_CREATED', resource: 'ExternalIntegration', resourceId: id,
@@ -128,6 +129,7 @@ export class ExternalIntegrationRegistryController {
     await requireVerifiedAdmin(this.db, request.auth.accountId);
     const sealed = secretEnvelope(id, body.secret);
     await this.db.serializable(async tx => {
+      await lockAdminIdentities(tx, request.auth.accountId);
       const row = await tx.operationalSetting.findUnique({ where: { key: PREFIX + id } });
       if (!row || !own(row.value) || row.value.status !== 'DRAFT')
         throw new BadRequestException('Only active drafts can receive credentials.');
@@ -151,7 +153,7 @@ export class ExternalIntegrationRegistryController {
   async disable(@Req() request: {auth: {accountId: string}}, @Param('id') id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)) throw new BadRequestException('Invalid id');
     return this.db.serializable(async tx => {
-      await requireVerifiedAdmin(tx, request.auth.accountId);
+      await lockAdminIdentities(tx, request.auth.accountId);
       const row = await tx.operationalSetting.findUnique({ where: { key: PREFIX + id } });
       if (!row || !own(row.value)) throw new BadRequestException('Unknown external integration');
       const entry = row.value as Record<string, unknown>;
