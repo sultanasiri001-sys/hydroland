@@ -130,6 +130,7 @@ async function verifyHttpCycle() {
   const { AccountInvoicesService } = load('payments/account-invoices.service.js');
   const { OrganizationBookingInvoiceService } = load('payments/organization-booking-invoice.service.js');
   const { CenterServiceTransferController } = load('finance/center-service-transfer.controller.js');
+  const { FinanceController } = load('finance/finance.controller.js');
   process.env.JWT_SECRET = 'SYNTHETIC_B12_external_transfer_HTTP_only_20261126';
   const password = randomBytes(24).toString('hex'), salt = randomBytes(16).toString('hex');
   const passwordHash = salt + ':' + scryptSync(password, salt, 64).toString('hex');
@@ -142,9 +143,11 @@ async function verifyHttpCycle() {
   assert.equal(f.invoice.status, 'DRAFT');
   assert.equal(await db.organizationBookingInvoiceFinalization.count({ where: { paymentId: f.payment.id } }), 0);
   class FixtureModule {}
-  Module({ controllers: [AuthController, AccountInvoicesController, CenterServiceTransferController], providers: [
+  Module({ controllers: [AuthController, AccountInvoicesController, CenterServiceTransferController, FinanceController], providers: [
     { provide: DatabaseService, useValue: db }, AuditService, AuthService, MfaService, GoogleIdentityService, AccessTokenGuard,
     AccountInvoicesService, OrganizationBookingInvoiceService, FinanceAccessService, CenterServiceEntitlementService, CenterServiceTransferService,
+    ...Reflect.getMetadata('design:paramtypes', FinanceController).filter(type => type !== CenterServiceEntitlementService)
+      .map(type => ({provide:type,useValue:{}})),
   ] })(FixtureModule);
   let app;
   const blockedFetch = global.fetch;
@@ -186,6 +189,17 @@ async function verifyHttpCycle() {
     const invoiceDownload = await call(buyer, invoicePath + '/document');
     assert.equal(invoiceDownload.status, 200); assert.deepEqual(Buffer.from(await invoiceDownload.arrayBuffer()), f.invoicePdf);
     assert.equal((await db.invoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).status, 'PAID');
+    const comparePath = '/finance/centers/' + unit.id + '/service-entitlements/trips/' + f.booking.id + '/compare-transfer';
+    const statement = {transferReference:'SYNTHETIC-HTTP-COMPARE',beneficiaryOrganizationId:center.id,
+      settlementEntryId:f.settlement.id,invoiceNumber:buyerInvoice.number,amountMinor:9000,currency:'SAR'};
+    await reject(await call(null, comparePath, 'POST', statement), 401);
+    await reject(await call(buyer, comparePath, 'POST', statement), 403);
+    const compared = await call(requester, comparePath, 'POST', statement);
+    assert.equal(compared.status, 200); assert.match(compared.headers.get('cache-control'), /private, no-store/);
+    const match = await ok(compared);
+    assert.equal(match.comparison, 'DETAILS_MATCH'); assert.equal(match.transferReferenceVerified, false);
+    assert.equal(match.bankReceiptVerified, false); assert.equal(match.financialActionExecuted, false);
+    assert.equal((await entry(f)).status, 'APPROVED');
     const transferPath = '/finance/centers/' + unit.id + '/service-transfers';
     assert((await ok(await call(owner, '/finance/owner/service-transfer-centers'))).centers.some(row => row.id === unit.id));
     const pendingInput = await submission(f);
@@ -237,6 +251,9 @@ async function main() {
   buyingOrganization = await db.organization.create({ data: { displayName: 'Synthetic buyer organization', kind: 'COMPANY', status: 'ACTIVE', ownerId: buyer.id } });
   financeAccount = await db.financeAccount.create({ data: { organizationId: center.id, name: 'Synthetic SAR ledger', currency: 'SAR' } });
   const f = await fixture(), input = await submission(f);
+
+  await check('statement comparison uses finalization and preserves current invoice, refund and settlement source boundaries', () =>
+    require('./center-transfer-comparison-checks.cjs')({db,entitlements,f,requester,foreign,unit,otherUnit,center,otherCenter,financeAccount}));
 
   await check('only the verified platform owner can submit; reads stay in the selected center', async () => {
     await assert.rejects(transfers.submit(requester.id, unit.id, input), status(403));
@@ -413,6 +430,9 @@ async function main() {
   });
 
   await check('real authenticated HTTP completes original invoice finalization and independent external-transfer confirmation', verifyHttpCycle);
+
+  await check('seller setup and preview remain scoped and disconnected', () =>
+    require('./invoice-seller-profile-checks.cjs')({db,build,requester,foreign}));
 
   console.log(JSON.stringify({ suite: 'center-service-external-transfer-postgresql', passed: outcomes.length, failed: 0,
     cases: outcomes, actualMoneyTransfers: 0, externalProviderCalls: 0, productionWrites: 0 }));
