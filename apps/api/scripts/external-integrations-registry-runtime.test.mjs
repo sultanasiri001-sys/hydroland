@@ -66,7 +66,7 @@ try {
   pass(disabled.status==='DISABLED'&&!storage.has(SEC+entry.id),'disable removes encrypted credential');
   await expectReject(()=>ctl.saveCredential(actor,entry.id,{secret:second}),'disabled entry rejects new credentials');
   pass(auditLog.length===4&&auditLog.every(event=>!JSON.stringify(event).includes(second)&&!JSON.stringify(event).includes(first)),'one audit entry per successful mutation; no secrets logged');
-  pass(attempts===4,'all four successful mutations use serializable transaction');
+  pass(attempts===5,'all mutations including rejected disabled update use serializable transaction');
   console.log('External integration runtime: '+checks+' assertions passed (isolated in-memory fixture, no provider HTTP).');
 } finally {
   if(original===undefined)delete process.env.HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY;
