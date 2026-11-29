@@ -56,7 +56,7 @@ async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', 
     create: { ...participationKey, labelAr: 'Synthetic historical agency evidence review', state: 'REVIEW' }, update: { state: 'REVIEW' } });
   const accounts = [];
   for (const role of ['ADMIN', 'REVIEWER', 'INSTRUCTOR', 'DIVER']) {
-    const account = await tx.account.create({ data: { id: randomUUID(), email: `a14-${randomUUID()}@example.invalid`, passwordHash: 'SYNTHETIC_NOT_A_LOGIN', status: 'ACTIVE',
+    const account = await tx.account.create({ data: { id: randomUUID(), email: `a14-${randomUUID()}@example.invalid`, passwordHash: 'SYNTHETIC_NOT_A_LOGIN', status: 'ACTIVE', emailVerifiedAt: new Date(),
       person: { create: { firstName: 'Synthetic A14', lastName: role } }, roleAssignments: { create: { role, status: 'ACTIVE' } } } });
     ids.accounts.push(account.id); ids.persons.push(account.personId); accounts.push(account);
   }
