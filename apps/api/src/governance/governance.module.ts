@@ -1,3 +1,5 @@
+import { AcademyContentController } from './academy-content.controller';
+import { AcademyContentService } from './academy-content.service';
 import { TrainingSessionService } from './training-session.service';
 import { TrainingAssignmentService } from './training-assignment.service';
 import { Module } from '@nestjs/common';
@@ -19,8 +21,8 @@ import { TrainingStandardReadinessService } from './training-standard-readiness.
 
 @Module({
   imports: [AuditModule, AuthModule],
-  controllers: [TrainingController],
-  providers: [TrainingStandardReadinessService, TrainingCertificateService, TrainingCourseProgressService, TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService],
+  controllers: [TrainingController, AcademyContentController],
+  providers: [AcademyContentService, TrainingStandardReadinessService, TrainingCertificateService, TrainingCourseProgressService, TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService],
   exports: [TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService, AuditModule],
 })
 export class GovernanceModule {}
