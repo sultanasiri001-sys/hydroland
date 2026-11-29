@@ -4,6 +4,7 @@ import { AccessTokenGuard } from '../auth/access-token.guard';
 import { AdminGuard } from '../admin/admin.guard';
 import { DatabaseService } from '../database/database.service';
 import { AuditService } from '../audit/audit.service';
+import { requireVerifiedAdmin } from '../admin/admin-authorization';
 
 type RecordValue = {
   id: string; name: string; category: string; baseUrl: string;
@@ -63,7 +64,8 @@ export class ExternalIntegrationRegistryController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  async list() {
+  async list(@Req() request: {auth: {accountId: string}}) {
+    await requireVerifiedAdmin(this.db, request.auth.accountId);
     const [rows, secured] = await Promise.all([
       this.db.operationalSetting.findMany({
         where: { key: { startsWith: PREFIX } }, orderBy: { updatedAt: 'desc' }, take: 250,
@@ -91,6 +93,7 @@ export class ExternalIntegrationRegistryController {
     const allowed = new Set(['name', 'category', 'baseUrl', 'authMode', 'environment']);
     if (Object.keys(body).some(key => !allowed.has(key)))
       throw new BadRequestException('Unsupported property or secret. Configure credentials in the secret store, never here.');
+    await requireVerifiedAdmin(this.db, request.auth.accountId);
     const name = requiredText(body.name, 120, 'name');
     if (typeof body.category !== 'string' || !CATEGORIES.has(body.category))
       throw new BadRequestException('Invalid category');
@@ -122,6 +125,7 @@ export class ExternalIntegrationRegistryController {
         body.secret.length < 8 || body.secret.length > 4096 || /[\u0000-\u001f]/.test(body.secret))
       throw new BadRequestException('A supported credential value is required.');
     // Encryption fails closed before writing anything if the deployment has no vault key.
+    await requireVerifiedAdmin(this.db, request.auth.accountId);
     const sealed = secretEnvelope(id, body.secret);
     await this.db.serializable(async tx => {
       const row = await tx.operationalSetting.findUnique({ where: { key: PREFIX + id } });
@@ -147,6 +151,7 @@ export class ExternalIntegrationRegistryController {
   async disable(@Req() request: {auth: {accountId: string}}, @Param('id') id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(id)) throw new BadRequestException('Invalid id');
     return this.db.serializable(async tx => {
+      await requireVerifiedAdmin(tx, request.auth.accountId);
       const row = await tx.operationalSetting.findUnique({ where: { key: PREFIX + id } });
       if (!row || !own(row.value)) throw new BadRequestException('Unknown external integration');
       const entry = row.value as Record<string, unknown>;
