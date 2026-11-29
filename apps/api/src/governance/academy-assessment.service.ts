@@ -6,7 +6,8 @@ import { lockAccountIdentities, requireVerifiedAdmin } from '../admin/admin-auth
 import { AcademyContentService } from './academy-content.service';
 import { TrainingAuthorizationService } from './training-authorization.service';
 import { assertTrainingStandardReady } from './training-standard-store';
-import { AcademyAssessmentError, assessmentDigest, assessmentHash, assessmentId, assessmentObject, assessmentText, examContentHash, gradeAssessment, parseAssessmentQuestion, parseExamConfig, parseExamDraft, parseExamSubmission, parseQuestionDraft, parseQuestionSnapshots, questionContentHash, safeAssessmentQuestions, type AssessmentExamConfig, type AssessmentQuestionSnapshot } from './academy-assessment.domain';
+import { AcademyAssessmentError, assessmentDigest, assessmentHash, assessmentId, assessmentObject, assessmentText, examContentHash, gradeAssessment, parseAssessmentQuestion, parseExamConfig, parseExamDraft, parseExamSubmission, parseQuestionDraft, parseQuestionSnapshots, safeAssessmentQuestions, type AssessmentExamConfig, type AssessmentQuestionSnapshot } from './academy-assessment.domain';
+import { currentAcademyExam, enforceAcademyExamPolicy, readAcademyExam, readAcademyQuestion } from './academy-assessment-integrity';
 
 type Tx=Prisma.TransactionClient;
 const input=<T>(work:()=>T):T=>{try{return work();}catch(error){if(error instanceof AcademyAssessmentError)throw new BadRequestException(error.message);throw error;}};
@@ -28,22 +29,8 @@ export class AcademyAssessmentService {
     await tx.$queryRaw`SELECT id FROM "AcademyCurriculumVersion" WHERE id=${id} FOR SHARE`;
     const row=await tx.academyCurriculumVersion.findUnique({where:{id}});if(!row)this.deny();return row;
   }
-  private async question(tx:Tx,id:string,exclusive=false){
-    if(exclusive)await tx.$queryRaw`SELECT id FROM "AcademyQuestionVersion" WHERE id=${id} FOR UPDATE`;
-    else await tx.$queryRaw`SELECT id FROM "AcademyQuestionVersion" WHERE id=${id} FOR SHARE`;
-    const row=await tx.academyQuestionVersion.findUnique({where:{id}});if(!row)this.deny();
-    const payload=stored(()=>parseAssessmentQuestion(row.payload));
-    if(questionContentHash(row.courseCode,row.bankKey,payload)!==row.contentHash)throw new ConflictException('Question source integrity check failed.');
-    return {row,payload};
-  }
-  private async exam(tx:Tx,id:string,exclusive=false){
-    if(exclusive)await tx.$queryRaw`SELECT id FROM "AcademyExamVersion" WHERE id=${id} FOR UPDATE`;
-    else await tx.$queryRaw`SELECT id FROM "AcademyExamVersion" WHERE id=${id} FOR SHARE`;
-    const row=await tx.academyExamVersion.findUnique({where:{id}});if(!row)this.deny();
-    const config=stored(()=>parseExamConfig(row.config)),questions=stored(()=>parseQuestionSnapshots(row.questions));
-    if(examContentHash({curriculumVersionId:row.curriculumVersionId,curriculumHash:row.curriculumHash,title:row.title,config,questions})!==row.contentHash)throw new ConflictException('Exam source integrity check failed.');
-    return {row,config,questions};
-  }
+  private question(tx:Tx,id:string,exclusive=false){return readAcademyQuestion(tx,id,exclusive);}
+  private exam(tx:Tx,id:string,exclusive=false){return readAcademyExam(tx,id,exclusive);}
   private questionView(row:AcademyQuestionVersion,payload=stored(()=>parseAssessmentQuestion(row.payload))){
     const {payload:_payload,...metadata}=row;return {...metadata,question:payload};
   }
@@ -114,29 +101,20 @@ export class AcademyAssessmentService {
       for(const selected of draft.questions){const {row,payload}=await this.question(tx,selected.questionVersionId);
         if(row.state!=='PUBLISHED'||!row.reviewedByAccountId||row.reviewedByAccountId===row.createdByAccountId||row.centerOrganizationId!==curriculum.centerOrganizationId||row.courseCode!==curriculum.courseCode)throw new ConflictException('Use independently published questions from this course and center.');
         snapshots.push({id:row.id,contentHash:row.contentHash,points:selected.points,question:payload});}
-      const hash=examContentHash({curriculumVersionId:curriculumId,curriculumHash:curriculum.contentHash,title:draft.title,config:draft.config,questions:snapshots});
+      const hash=examContentHash({examKey:draft.examKey,curriculumVersionId:curriculumId,curriculumHash:curriculum.contentHash,title:draft.title,config:draft.config,questions:snapshots});
       const old=await tx.academyExamVersion.findUnique({where:{id:draft.requestId}});
       if(old){if(old.createdByAccountId!==actor||old.curriculumVersionId!==curriculumId||old.examKey!==draft.examKey||old.contentHash!==hash)throw new ConflictException('Assessment request identifier was already used.');return this.examView(old);}
       const previous=await tx.academyExamVersion.findFirst({where:{curriculumVersionId:curriculumId,examKey:draft.examKey},orderBy:{version:'desc'},select:{version:true}});
       const row=await tx.academyExamVersion.create({data:{id:draft.requestId,curriculumVersionId:curriculumId,centerOrganizationId:curriculum.centerOrganizationId,courseCode:curriculum.courseCode,examKey:draft.examKey,version:(previous?.version??0)+1,title:draft.title,curriculumHash:curriculum.contentHash,config:json(draft.config),questions:json(snapshots),contentHash:hash,createdByAccountId:actor}});
-      await this.audit.record({actorId:actor,action:'academy.exam_drafted',resource:'AcademyExamVersion',resourceId:row.id,metadata:{curriculumVersionId:curriculumId,contentHash:hash,version:row.version}},tx);return this.examView(row);
+      await this.audit.record({actorId:actor,action:'academy.exam_drafted',resource:'AcademyExamVersion',resourceId:row.id,metadata:{examKey:row.examKey,curriculumVersionId:curriculumId,contentHash:hash,version:row.version}},tx);return this.examView(row);
     });
   }
   async examPreview(actor:string,id:string){return this.serial(async tx=>{const {row}=await this.exam(tx,id);await this.content.authorScope(tx,actor,row.centerOrganizationId);return this.examView(row);});}
   private async enforceCoursePolicy(tx:Tx,version:AcademyCurriculumVersion,config:AssessmentExamConfig){
-    const policy=await this.content.currentPolicy(tx,version);
-    if((policy.passingPercent!==undefined&&config.passPercent<policy.passingPercent)
-      ||(policy.maximumAttempts!==undefined&&config.maxAttempts>policy.maximumAttempts)
-      ||(policy.timeLimitMinutes!==undefined&&config.timeLimitMinutes>policy.timeLimitMinutes)
-      ||(policy.practicalRequirements??[]).some(code=>!config.requiredPracticalCodes.includes(code)))throw new ConflictException('The exam policy cannot weaken its reviewed course requirements.');
+    enforceAcademyExamPolicy(config,await this.content.currentPolicy(tx,version));
   }
   private async currentExam(tx:Tx,id:string,version:AcademyCurriculumVersion){
-    const exam=await this.exam(tx,id);
-    if(exam.row.state!=='PUBLISHED'||!exam.row.reviewedByAccountId||exam.row.reviewedByAccountId===exam.row.createdByAccountId||exam.row.curriculumVersionId!==version.id||exam.row.centerOrganizationId!==version.centerOrganizationId||exam.row.courseCode!==version.courseCode||exam.row.curriculumHash!==version.contentHash)throw new ConflictException('The assessment is not currently available for this curriculum.');
-    await this.enforceCoursePolicy(tx,version,exam.config);
-    for(const snapshot of exam.questions){const current=await this.question(tx,snapshot.id);
-      if(current.row.state!=='PUBLISHED'||!current.row.reviewedByAccountId||current.row.reviewedByAccountId===current.row.createdByAccountId||current.row.contentHash!==snapshot.contentHash||current.row.centerOrganizationId!==version.centerOrganizationId||current.row.courseCode!==version.courseCode||assessmentHash(current.payload)!==assessmentHash(snapshot.question))throw new ConflictException('An assessment question source was withdrawn or changed.');}
-    return exam;
+    return currentAcademyExam(tx,id,version,await this.content.currentPolicy(tx,version));
   }
   async decideExam(actor:string,id:string,value:unknown){
     const decision=this.decision(value);
@@ -151,13 +129,13 @@ export class AcademyAssessmentService {
         const curriculum=await this.content.currentCurriculum(tx,row.curriculumVersionId);
         if(curriculum.contentHash!==row.curriculumHash)throw new ConflictException('Curriculum source revision changed.');
         await this.enforceCoursePolicy(tx,curriculum,stored(()=>parseExamConfig(row.config)));
-        const other=await tx.academyExamVersion.findFirst({where:{curriculumVersionId:row.curriculumVersionId,examKey:row.examKey,state:'PUBLISHED',id:{not:id}},select:{id:true}});
-        if(other)throw new ConflictException('Explicitly stop the previous published exam before replacing it.');
+        // Independently publishing another revision does not withdraw an older
+        // valid exam or erase a bound learner's passing evidence.
         // Validate all pinned source questions even before this draft is published.
         const snapshots=stored(()=>parseQuestionSnapshots(row.questions));
         for(const snapshot of snapshots){const q=await this.question(tx,snapshot.id);if(q.row.state!=='PUBLISHED'||!q.row.reviewedByAccountId||q.row.reviewedByAccountId===q.row.createdByAccountId||q.row.contentHash!==snapshot.contentHash||q.row.centerOrganizationId!==row.centerOrganizationId||q.row.courseCode!==row.courseCode||assessmentHash(q.payload)!==assessmentHash(snapshot.question))throw new ConflictException('A question source changed before publication.');}
         const result=await tx.academyExamVersion.update({where:{id},data:{state:'PUBLISHED',reviewedByAccountId:actor,reviewReference:decision.reviewReference,reviewedAt:now}});
-        await this.audit.record({actorId:actor,action:'academy.exam_published',resource:'AcademyExamVersion',resourceId:id,metadata:{contentHash:row.contentHash,curriculumHash:row.curriculumHash}},tx);return this.examView(result);
+        await this.audit.record({actorId:actor,action:'academy.exam_published',resource:'AcademyExamVersion',resourceId:id,metadata:{examKey:row.examKey,contentHash:row.contentHash,curriculumHash:row.curriculumHash}},tx);return this.examView(result);
       }
       if(decision.outcome==='REVOKE'&&row.state!=='PUBLISHED')throw new ConflictException('Only a published exam can be revoked.');
       if(row.state==='ARCHIVED')throw new ConflictException('This exam is already archived.');
@@ -199,7 +177,7 @@ export class AcademyAssessmentService {
     const receipts=await tx.academyLessonAcknowledgement.findMany({where:{enrollmentId},select:{lessonId:true,contentHash:true}});
     return {acknowledged:lessons.filter(lesson=>receipts.some(receipt=>receipt.lessonId===lesson.id&&receipt.contentHash===lesson.contentHash)).length,total:lessons.length};
   }
-  private result(row:AcademyExamAttempt){return {id:row.id,enrollmentId:row.enrollmentId,examId:row.examVersionId,attemptNumber:row.attemptNumber,examHash:row.examHash,status:row.status,startedAt:row.startedAt,expiresAt:row.expiresAt,submittedAt:row.submittedAt,scorePoints:row.scorePoints,maxPoints:row.maxPoints,percent:row.percent,passed:row.passed,learningOnly:true};}
+  private result(row:AcademyExamAttempt,exam?:{row:Pick<AcademyExamVersion,'examKey'>;requiredForCompletion:boolean}){return {id:row.id,enrollmentId:row.enrollmentId,examId:row.examVersionId,attemptNumber:row.attemptNumber,examHash:row.examHash,status:row.status,startedAt:row.startedAt,expiresAt:row.expiresAt,submittedAt:row.submittedAt,scorePoints:row.scorePoints,maxPoints:row.maxPoints,percent:row.percent,passed:row.passed,...(exam?{examKey:exam.row.examKey,requiredForCompletion:exam.requiredForCompletion}:{}),learningOnly:true};}
   private async expire(tx:Tx,actor:string,row:AcademyExamAttempt,maxPoints:number){
     if(row.status!=='IN_PROGRESS'||row.expiresAt>new Date())return row;
     const result=await tx.academyExamAttempt.update({where:{id:row.id},data:{status:'EXPIRED',submittedAt:new Date(),scorePoints:0,maxPoints,percent:0,passed:false}});
@@ -207,13 +185,14 @@ export class AcademyAssessmentService {
   }
   async mine(actor:string,enrollmentId:string){return this.serial(async tx=>{
     const version=await this.content.learningScope(tx,actor,enrollmentId);
+    const requiredExamKeys=(await this.content.currentPolicy(tx,version)).requiredExamKeys??[];
     const rows=await tx.academyExamVersion.findMany({where:{curriculumVersionId:version.id,state:'PUBLISHED'},orderBy:[{examKey:'asc'},{version:'desc'}],take:100});
     const exams=[];
     for(const row of rows){const exam=await this.currentExam(tx,row.id,version),attempts=await tx.academyExamAttempt.findMany({where:{enrollmentId,examVersionId:row.id,studentAccountId:actor},orderBy:{attemptNumber:'desc'}});
       const reasons=await this.prerequisites(tx,enrollmentId,version,exam.config),active=attempts.find(attempt=>attempt.status==='IN_PROGRESS'&&attempt.expiresAt>new Date());
       if(active)reasons.push('Resume the existing attempt.');if(attempts.length>=exam.config.maxAttempts)reasons.push('The maximum number of attempts was reached.');
-      exams.push({id:row.id,title:row.title,version:row.version,contentHash:row.contentHash,...exam.config,attemptsUsed:attempts.length,attemptsRemaining:Math.max(0,exam.config.maxAttempts-attempts.length),canStart:reasons.length===0,blockedReasons:reasons,lastResult:attempts.find(attempt=>attempt.status!=='IN_PROGRESS')?this.result(attempts.find(attempt=>attempt.status!=='IN_PROGRESS')!):null,activeAttempt:active?{id:active.id,expiresAt:active.expiresAt}:null});}
-    return {enrollmentId,curriculumVersionId:version.id,lessonProgress:await this.lessonProgress(tx,enrollmentId,version),exams,practicals:await this.practicals(tx,enrollmentId),learningOnly:true};
+      exams.push({id:row.id,examKey:row.examKey,title:row.title,version:row.version,contentHash:row.contentHash,requiredForCompletion:exam.requiredForCompletion,...exam.config,attemptsUsed:attempts.length,attemptsRemaining:Math.max(0,exam.config.maxAttempts-attempts.length),canStart:reasons.length===0,blockedReasons:reasons,lastResult:attempts.find(attempt=>attempt.status!=='IN_PROGRESS')?this.result(attempts.find(attempt=>attempt.status!=='IN_PROGRESS')!,exam):null,activeAttempt:active?{id:active.id,expiresAt:active.expiresAt}:null});}
+    return {enrollmentId,curriculumVersionId:version.id,requiredExamKeys,lessonProgress:await this.lessonProgress(tx,enrollmentId,version),exams,practicals:await this.practicals(tx,enrollmentId),learningOnly:true};
   });}
   async start(actor:string,enrollmentId:string,examId:string,value:unknown){
     const body=input(()=>assessmentObject(value,['requestId','expectedContentHash'])),requestId=input(()=>assessmentId(body.requestId)),expected=input(()=>assessmentDigest(body.expectedContentHash));
@@ -224,9 +203,9 @@ export class AcademyAssessmentService {
       if(old){
         if(old.studentAccountId!==actor||old.enrollmentId!==enrollmentId||old.examVersionId!==examId||old.examHash!==expected)this.deny();
         const current=await this.expire(tx,actor,old,exam.questions.reduce((sum,q)=>sum+q.points,0));
-        if(current.status!=='IN_PROGRESS')return this.result(current);
+        if(current.status!=='IN_PROGRESS')return this.result(current,exam);
         const reasons=await this.prerequisites(tx,enrollmentId,version,exam.config);if(reasons.length)throw new ConflictException(reasons.join(' '));
-        return {...this.result(current),questions:safeAssessmentQuestions(exam.questions)};
+        return {...this.result(current,exam),questions:safeAssessmentQuestions(exam.questions)};
       }
       const reasons=await this.prerequisites(tx,enrollmentId,version,exam.config);if(reasons.length)throw new ConflictException(reasons.join(' '));
       const attempts=await tx.academyExamAttempt.findMany({where:{enrollmentId,examVersionId:examId},orderBy:{attemptNumber:'desc'}});
@@ -234,8 +213,8 @@ export class AcademyAssessmentService {
       for(const attempt of attempts){const current=await this.expire(tx,actor,attempt,maxPoints);if(current.status==='IN_PROGRESS')throw new ConflictException('Resume the existing attempt before starting another.');}
       if(attempts.length>=exam.config.maxAttempts)throw new ConflictException('The maximum number of attempts was reached.');
       const startedAt=new Date(),row=await tx.academyExamAttempt.create({data:{id:requestId,enrollmentId,examVersionId:examId,studentAccountId:actor,attemptNumber:attempts.length+1,examHash:expected,startedAt,expiresAt:new Date(startedAt.getTime()+exam.config.timeLimitMinutes*60000)}});
-      await this.audit.record({actorId:actor,action:'academy.exam_attempt_started',resource:'AcademyExamAttempt',resourceId:row.id,metadata:{enrollmentId,examId,examHash:expected,attemptNumber:row.attemptNumber}},tx);
-      return {...this.result(row),questions:safeAssessmentQuestions(exam.questions)};
+      await this.audit.record({actorId:actor,action:'academy.exam_attempt_started',resource:'AcademyExamAttempt',resourceId:row.id,metadata:{enrollmentId,examId,examKey:exam.row.examKey,examHash:expected,attemptNumber:row.attemptNumber}},tx);
+      return {...this.result(row,exam),questions:safeAssessmentQuestions(exam.questions)};
     });
   }
   private async ownedAttempt(tx:Tx,actor:string,enrollmentId:string,id:string){
@@ -246,9 +225,9 @@ export class AcademyAssessmentService {
     const version=await this.content.learningScope(tx,actor,enrollmentId,true),row=await this.ownedAttempt(tx,actor,enrollmentId,id),exam=await this.currentExam(tx,row.examVersionId,version);
     if(row.examHash!==exam.row.contentHash)throw new ConflictException('The attempt source does not match its exam.');
     const current=await this.expire(tx,actor,row,exam.questions.reduce((sum,q)=>sum+q.points,0));
-    if(current.status!=='IN_PROGRESS')return this.result(current);
+    if(current.status!=='IN_PROGRESS')return this.result(current,exam);
     const reasons=await this.prerequisites(tx,enrollmentId,version,exam.config);if(reasons.length)throw new ConflictException(reasons.join(' '));
-    return {...this.result(current),questions:safeAssessmentQuestions(exam.questions)};
+    return {...this.result(current,exam),questions:safeAssessmentQuestions(exam.questions)};
   });}
   async submit(actor:string,enrollmentId:string,id:string,value:unknown){
     const submission=input(()=>parseExamSubmission(value)),submissionHash=assessmentHash({examHash:submission.expectedExamHash,answers:submission.answers});
@@ -256,16 +235,16 @@ export class AcademyAssessmentService {
       const version=await this.content.learningScope(tx,actor,enrollmentId,true),row=await this.ownedAttempt(tx,actor,enrollmentId,id),exam=await this.currentExam(tx,row.examVersionId,version);
       if(row.examHash!==exam.row.contentHash||submission.expectedExamHash!==row.examHash)throw new ConflictException('Exam revision changed.');
       if(row.status!=='IN_PROGRESS'){
-        if(row.submitRequestId===submission.requestId&&row.submissionHash===submissionHash)return {...this.result(row),replayed:true};
-        if(row.status==='EXPIRED'&&!row.submitRequestId)return this.result(row);
+        if(row.submitRequestId===submission.requestId&&row.submissionHash===submissionHash)return {...this.result(row,exam),replayed:true};
+        if(row.status==='EXPIRED'&&!row.submitRequestId)return this.result(row,exam);
         throw new ConflictException('This exam attempt is already resolved.');
       }
       const reused=await tx.academyExamAttempt.findUnique({where:{submitRequestId:submission.requestId}});if(reused&&reused.id!==id)throw new ConflictException('Assessment submission identifier was already used.');
       const reasons=await this.prerequisites(tx,enrollmentId,version,exam.config);if(reasons.length)throw new ConflictException(reasons.join(' '));
-      const expired=row.expiresAt<=new Date(),grade=input(()=>gradeAssessment(exam.questions,submission.answers,exam.config.passPercent));
-      const result=await tx.academyExamAttempt.update({where:{id},data:{status:expired?'EXPIRED':'SUBMITTED',submittedAt:new Date(),submitRequestId:submission.requestId,submissionHash,answers:json(expired?[]:submission.answers),scorePoints:expired?0:grade.scorePoints,maxPoints:grade.maxPoints,percent:expired?0:grade.percent,passed:expired?false:grade.passed}});
-      await this.audit.record({actorId:actor,action:expired?'academy.exam_attempt_expired':'academy.exam_attempt_submitted',resource:'AcademyExamAttempt',resourceId:id,metadata:{enrollmentId,examId:row.examVersionId,examHash:row.examHash,submissionHash,status:result.status,scorePoints:result.scorePoints,maxPoints:result.maxPoints,passed:result.passed}},tx);
-      return {...this.result(result),replayed:false};
+      const submittedAt=new Date(),expired=row.expiresAt<=submittedAt,grade=input(()=>gradeAssessment(exam.questions,submission.answers,exam.config.passPercent));
+      const result=await tx.academyExamAttempt.update({where:{id},data:{status:expired?'EXPIRED':'SUBMITTED',submittedAt,submitRequestId:submission.requestId,submissionHash,answers:json(expired?[]:submission.answers),scorePoints:expired?0:grade.scorePoints,maxPoints:grade.maxPoints,percent:expired?0:grade.percent,passed:expired?false:grade.passed}});
+      await this.audit.record({actorId:actor,action:expired?'academy.exam_attempt_expired':'academy.exam_attempt_submitted',resource:'AcademyExamAttempt',resourceId:id,metadata:{enrollmentId,examId:row.examVersionId,examKey:exam.row.examKey,examHash:row.examHash,submissionHash,status:result.status,scorePoints:result.scorePoints,maxPoints:result.maxPoints,passed:result.passed}},tx);
+      return {...this.result(result,exam),replayed:false};
     });
   }
   async centerResults(actor:string,centerId:string,curriculumId?:unknown){
@@ -293,7 +272,8 @@ export class AcademyAssessmentService {
     const enrollment=await tx.trainingEnrollment.findUnique({where:{id:enrollmentId},select:{status:true}});if(enrollment?.status!=='ACTIVE')this.deny();
     const binding=await tx.academyEnrollmentBinding.findUnique({where:{enrollmentId}});if(!binding)throw new NotFoundException('No curriculum is assigned to this enrollment.');
     const version=await this.content.currentCurriculum(tx,binding.curriculumVersionId);
-    const exams=await tx.academyExamVersion.findMany({where:{curriculumVersionId:version.id},select:{id:true}}),results=await tx.academyExamAttempt.findMany({where:{enrollmentId,examVersionId:{in:exams.map(exam=>exam.id)},status:{in:['SUBMITTED','EXPIRED']}},orderBy:{startedAt:'desc'},take:100});
-    return {enrollmentId,curriculumVersionId:version.id,lessonProgress:await this.lessonProgress(tx,enrollmentId,version),exams:results.map(row=>this.result(row)),practicals:await this.practicals(tx,enrollmentId),learningOnly:true};
+    const requiredExamKeys=(await this.content.currentPolicy(tx,version)).requiredExamKeys??[];
+    const exams=await tx.academyExamVersion.findMany({where:{curriculumVersionId:version.id},select:{id:true,examKey:true,title:true,version:true,state:true}}),results=await tx.academyExamAttempt.findMany({where:{enrollmentId,examVersionId:{in:exams.map(exam=>exam.id)},status:{in:['SUBMITTED','EXPIRED']}},orderBy:{startedAt:'desc'},take:100});
+    return {enrollmentId,curriculumVersionId:version.id,requiredExamKeys,requiredExams:exams.filter(exam=>exam.state==='PUBLISHED'&&requiredExamKeys.includes(exam.examKey)).map(({state:_state,...exam})=>({...exam,requiredForCompletion:true})),lessonProgress:await this.lessonProgress(tx,enrollmentId,version),exams:results.map(row=>{const exam=exams.find(exam=>exam.id===row.examVersionId)!;return this.result(row,{row:exam,requiredForCompletion:requiredExamKeys.includes(exam.examKey)});}),practicals:await this.practicals(tx,enrollmentId),learningOnly:true};
   });}
 }

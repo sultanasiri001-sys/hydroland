@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../database/database.service';
@@ -23,12 +23,25 @@ export class TrainingCourseProgressService {
   else{if(record.enrollment.status!=='ACTIVE')reasons.push('يجب أن تكون الدورة نشطة لإتمامها.');if(!canEdit)reasons.push('السجل مغلق أو موقوف ولا يقبل تعديلات.');}
   return {enrollmentId:record.enrollmentId,courseCode:record.enrollment.courseCode,enrollmentStatus:record.enrollment.status,record:{id:record.id,status:record.status,updatedAt:record.updatedAt,progressPercent:completion.progressPercent},stages:record.stages.map(stage=>({id:stage.id,stageType:stage.stageType,deliveryMode:stage.deliveryMode,sequence:stage.sequence,skills:stage.skills.map(skill=>({id:skill.id,skillCode:skill.skillCode,name:skill.name,status:skill.status,signedOffAt:skill.signedOffAt}))})),canEdit,canComplete:reasons.length===0,completionReasons:reasons};
  }
+ private async completionView(tx:Prisma.TransactionClient,record:TrainingGraph){
+  const view=this.view(record);if(!view.canComplete)return view;
+  try{await standardRequest(()=>assertTrainingStandardCompletion(tx,record.enrollmentId));return view;}
+  catch(error){
+   if(!(error instanceof HttpException)||error.getStatus()<400||error.getStatus()>=500)throw error;
+   const response=error.getResponse(),code=response&&typeof response==='object'&&'code'in response?response.code:null;
+   const missingExam=code==='ACADEMY_REQUIRED_EXAMS_NOT_PASSED';
+   return{...view,canComplete:false,completionReasonCodes:[missingExam?code:'COMPLETION_EVIDENCE_REVIEW_REQUIRED'],completionReasons:[...view.completionReasons,
+    missingExam?'اجتز الاختبارات الإلزامية المرتبطة بإصدار المنهج قبل إتمام الدورة.':'تتطلب مصادر البرنامج أو الأهلية أو أدلة الإتمام مراجعة حالية قبل إتمام الدورة.']};
+  }
+ }
  async plan(actorId:string,enrollmentId:string){
-  await this.authorization.assertProfessionalEnrollmentAccess(actorId,enrollmentId);
-  const record=await this.db.trainingRecord.findUnique({where:{enrollmentId},include:graph});
-  if(record)return this.view(record);
-  const enrollment=await this.db.trainingEnrollment.findUniqueOrThrow({where:{id:enrollmentId}});
-  return {enrollmentId,courseCode:enrollment.courseCode,enrollmentStatus:enrollment.status,record:null,updatedAt:enrollment.updatedAt,stages:[],canEdit:['PENDING','ACTIVE'].includes(enrollment.status),canComplete:false,completionReasons:['أضف مهارة واحدة على الأقل إلى خطة التدريب.','أكمل جلسة تدريب واحدة على الأقل.']};
+  return this.db.serializable(async tx=>{
+   await this.authorization.assertProfessionalEnrollmentAccess(actorId,enrollmentId,tx);
+   const record=await tx.trainingRecord.findUnique({where:{enrollmentId},include:graph});
+   if(record)return this.completionView(tx,record);
+   const enrollment=await tx.trainingEnrollment.findUniqueOrThrow({where:{id:enrollmentId}});
+   return {enrollmentId,courseCode:enrollment.courseCode,enrollmentStatus:enrollment.status,record:null,updatedAt:enrollment.updatedAt,stages:[],canEdit:['PENDING','ACTIVE'].includes(enrollment.status),canComplete:false,completionReasons:['أضف مهارة واحدة على الأقل إلى خطة التدريب.','أكمل جلسة تدريب واحدة على الأقل.']};
+  });
  }
  async addPlanSkill(actorId:string,enrollmentId:string,body:Record<string,unknown>){
   this.fields(body,['requestId','expectedUpdatedAt','stageId','stageType','deliveryMode','skillCode','name','reason']);

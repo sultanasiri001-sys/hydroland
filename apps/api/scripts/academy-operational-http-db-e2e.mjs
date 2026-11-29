@@ -25,8 +25,10 @@ export async function runAcademyOperationalAcceptance(){
   const beforeRuntime=await operationalRuntimeFingerprint(),checks=[];
   const check=async(name,work)=>{await work();checks.push(name);console.log('PASS ACADEMY OPERATIONAL',name);};
   const suffix=randomUUID().slice(0,8).toUpperCase(),agencyCode='SYNTHETIC_ONLINE_'+suffix,courseCode='SYNTHETIC_ONLINE_PROGRAM_'+suffix;
-  const requiredSkill='SYNTHETIC_ONLINE_SOURCE_SKILL',extraSkill='SYNTHETIC_ONLINE_PARTICIPATION_SKILL';
+  const requiredSkill='SYNTHETIC_ONLINE_SOURCE_SKILL',extraSkill='SYNTHETIC_ONLINE_PARTICIPATION_SKILL',formalExamKey='SYNTHETIC_FORMAL_'+suffix;
+  const assessments=academy+'/assessments';
   let domain,agency,course,program,programB,offer,curriculum,enrollment,instructor,membership,credential,participation,policy,identity,record,onlineStageId,session,certificate;
+  let formalExam,formalRevision,formativeExam,otherCurriculum,formalQuestions,failedAttempt,expiredAttempt,acceptedAttempt,backupAttempt,approvedSourceDigest;
   const profile=(code=courseCode,issuer=agencyCode)=>({
     agencyCode:issuer,programCode:code,level:'SYNTHETIC_SUPERVISED_ONLINE',edition:'SYNTHETIC_ONLY_V1',
     sources:[{authority:'AGENCY',reference:reason,edition:'SYNTHETIC_ONLY_V1',locator:'isolated-loopback-native-http-fixture'}],
@@ -58,6 +60,7 @@ export async function runAcademyOperationalAcceptance(){
     db.trainingStage.findMany({orderBy:{id:'asc'}}),db.trainingSkill.findMany({orderBy:{id:'asc'}}),db.trainingSession.findMany({orderBy:{id:'asc'}}),
     db.trainingCertificate.findMany({orderBy:{id:'asc'}}),db.participationCase.findMany({orderBy:{id:'asc'}}),db.participationEvent.findMany({orderBy:{id:'asc'}}),
     db.policyControl.findMany({orderBy:{id:'asc'}}),db.academyCatalogEntry.findMany({orderBy:{id:'asc'}}),db.academyCatalogRevision.findMany({orderBy:{id:'asc'}}),
+    db.financeEntry.findMany({orderBy:{id:'asc'}}),db.commerceCollectionEvidence.findMany({orderBy:{id:'asc'}}),
     db.auditEvent.findMany({where:{action:{startsWith:'training.'}},orderBy:{id:'asc'}}),
   ]));
   const noEffects=async(work,statuses)=>{const before=await originalSnapshot();const response=await work();denied(response,statuses);assert.equal(await originalSnapshot(),before);return response;};
@@ -83,12 +86,32 @@ export async function runAcademyOperationalAcceptance(){
   };
   const completeBody=async()=>{const plan=ok(await call(instructor,enrollPath()+'/plan'));return {expectedUpdatedAt:plan.record.updatedAt,reviewed:true,reason};};
   const recommendation=()=>call(instructor,'/training/professional/me/records/'+record.id+'/certificate-recommendation','POST');
+  const assessmentBase=()=>assessments+'/mine/enrollments/'+enrollment.id;
+  const assessmentDecision=(row,outcome='PUBLISH')=>({outcome,expectedContentHash:row.contentHash,reviewed:true,reviewReference:reason});
+  const draftExam=async(key,title,passPercent=70)=>{
+    const draft=ok(await call(f.author,assessments+'/curricula/'+curriculum.id+'/exams','POST',{requestId:randomUUID(),examKey:key,title,passPercent,maxAttempts:6,timeLimitMinutes:10,requireLessonAcknowledgements:true,requiredPracticalCodes:[],questions:formalQuestions.map((question,index)=>({questionVersionId:question.id,points:index===0?3:1}))}));
+    return ok(await call(f.reviewer,assessments+'/exams/'+draft.id+'/decision','POST',assessmentDecision(draft)));
+  };
+  const startAttempt=async exam=>ok(await call(f.student,assessmentBase()+'/exams/'+exam.id+'/attempts','POST',{requestId:randomUUID(),expectedContentHash:exam.contentHash}));
+  const submitAttempt=async(attempt,correctCount)=>{
+    const response=ok(await call(f.student,assessmentBase()+'/attempts/'+attempt.id+'/submit','POST',{requestId:randomUUID(),expectedExamHash:attempt.examHash,answers:attempt.questions.map((question,index)=>({questionId:question.id,optionId:index<correctCount?'a':'b'}))}));
+    assert.ok(!JSON.stringify(response).includes('correctOptionId'));return response;
+  };
+  const formalBlocked=async()=>{
+    const plan=ok(await call(instructor,enrollPath()+'/plan'));assert.equal(plan.canComplete,false);assert.ok(plan.completionReasonCodes.includes('ACADEMY_REQUIRED_EXAMS_NOT_PASSED'));
+    const response=await noEffects(async()=>call(instructor,enrollPath()+'/complete','POST',await completeBody()),409);
+    assert.equal(response.data.code,'ACADEMY_REQUIRED_EXAMS_NOT_PASSED');
+    await noEffects(recommendation,409);
+    const readiness=ok(await call(instructor,'/training/professional/me/certificates')).find(row=>row.trainingRecordId===record.id);
+    assert.ok(readiness);assert.equal(readiness.readyForRecommendation,false);assert.equal(readiness.completionReadiness.ready,false);
+  };
+  const certificateSource=()=>f.app.get(f.load('governance/training-certificate.service.js').TrainingCertificateService).readCertificationSource(f.reviewer.id,certificate.id);
 
   try{
     await check('a new non-diving domain and agency are authored and independently published without deployment',async()=>{
       domain=await publishNode(await createNode({kind:'DOMAIN',code:'SYNTHETIC_LEARNING_'+suffix,title:'Synthetic navigation theory, no water activity'}));
       agency=await publishNode(await createNode({kind:'AGENCY',code:agencyCode,title:'Synthetic issuer, no real accreditation',parentId:domain.id}));
-      course=await createNode({kind:'COURSE',code:courseCode,title:'Synthetic supervised online course',parentId:agency.id,centerOrganizationId:f.center.id,definition:{minimumAge:18}});
+      course=await createNode({kind:'COURSE',code:courseCode,title:'Synthetic supervised online course',parentId:agency.id,centerOrganizationId:f.center.id,definition:{minimumAge:18,requiredExamKeys:[formalExamKey]}});
       assert.equal(course.state,'DRAFT');
     });
     await check('the same JWT immediately loses native source authoring, source approval and catalog publication when email verification is removed',async()=>{
@@ -118,7 +141,7 @@ export async function runAcademyOperationalAcceptance(){
       assert.equal(stored.metadata.profile.requirements.supervision[0].environment,'ONLINE');
       assert.equal(stored.metadata.profile.requirements.minimumOpenWaterDives,0);assert.equal(stored.metadata.profile.requirements.minimumOpenWaterMinutes,0);
       course=unwrap(ok(await call(f.author,catalog+'/'+course.id,'PATCH',{expectedRevision:course.revision,title:course.title,description:course.description??'',
-        definition:{minimumAge:18,operationalProfileId:program.id,operationalProfileHash:program.hash}})));
+        definition:{minimumAge:18,operationalProfileId:program.id,operationalProfileHash:program.hash,requiredExamKeys:[formalExamKey]}})));
       course=await publishNode(course);
       assert.equal(course.definition.operationalProfileId,program.id);assert.equal(course.definition.operationalProfileHash,program.hash);
     });
@@ -207,6 +230,50 @@ export async function runAcademyOperationalAcceptance(){
       ok(await call(f.student,academy+'/mine/enrollments/'+enrollment.id+'/lessons/'+lesson.id+'/acknowledgement','POST',{expectedContentHash:lesson.contentHash,acknowledged:true}));
       assert.equal(await originalSnapshot(),before);assert.equal(await db.trainingCertificate.count(),0);
     });
+    await check('mandatory formal exams are authored and independently published against the exact pinned curriculum',async()=>{
+      ok(await call(instructor,enrollPath()+'/plan'));
+      record=await db.trainingRecord.findUniqueOrThrow({where:{enrollmentId:enrollment.id}});
+      await noEffects(async()=>call(instructor,enrollPath()+'/complete','POST',await completeBody()),409);
+      formalQuestions=[];
+      for(let index=0;index<3;index++){
+        const draft=ok(await call(f.author,assessments+'/centers/'+f.center.id+'/questions','POST',{requestId:randomUUID(),bankKey:'SYNTHETIC_FORMAL_Q'+index+'_'+suffix,courseCode,
+          question:{type:index===2?'TRUE_FALSE':'SINGLE_CHOICE',prompt:'Synthetic reviewed navigation objective '+index,options:[{id:'a',text:'Synthetic reviewed choice'},{id:'b',text:'Synthetic alternative choice'}],correctOptionId:'a',explanation:'SYNTHETIC_PRIVATE_FORMAL_KEY'}}));
+        formalQuestions.push(ok(await call(f.reviewer,assessments+'/questions/'+draft.id+'/decision','POST',assessmentDecision(draft))));
+      }
+      formalExam=await draftExam(formalExamKey,'Synthetic required formal examination');
+      formativeExam=await draftExam('SYNTHETIC_FORMATIVE_'+suffix,'Synthetic optional formative examination');
+      otherCurriculum=ok(await call(f.author,academy+'/center/offers/'+offer.id+'/curricula','POST',{requestId:randomUUID(),title:'Synthetic alternative curriculum, never assigned to this learner',rightsReference:reason,rightsValidUntil:f.dates.validUntil,lessons:[{title:'Alternative synthetic lesson',text:'Synthetic wrong-source isolation only.'}]}));
+      otherCurriculum=ok(await call(f.reviewer,academy+'/review/curricula/'+otherCurriculum.id+'/decision','POST',{outcome:'PUBLISH',expectedContentHash:otherCurriculum.contentHash,reviewed:true,reviewReference:reason}));
+      const listed=ok(await call(f.student,assessmentBase()+'/exams'));
+      assert.equal(listed.exams.find(row=>row.id===formalExam.id).requiredForCompletion,true);
+      assert.equal(listed.exams.find(row=>row.id===formativeExam.id).requiredForCompletion,false);
+      assert.ok(!JSON.stringify(listed).includes('correctOptionId')&&!JSON.stringify(listed).includes('SYNTHETIC_PRIVATE_FORMAL_KEY'));
+      assert.equal((await db.academyEnrollmentBinding.findUniqueOrThrow({where:{enrollmentId:enrollment.id}})).curriculumVersionId,curriculum.id);
+    });
+    await check('real failed and expired attempts do not satisfy a mandatory exam while an optional pass does not sign or complete native training',async()=>{
+      const before=await originalSnapshot();
+      const formative=await submitAttempt(await startAttempt(formativeExam),3);assert.equal(formative.passed,true);assert.equal(formative.percent,100);
+      failedAttempt=await submitAttempt(await startAttempt(formalExam),0);assert.equal(failedAttempt.passed,false);assert.equal(failedAttempt.percent,0);
+      const expiring=await startAttempt(formalExam);
+      // A negative clock precondition in this disposable fixture lets the real
+      // server expire the attempt; no submitted passing result is seeded.
+      await db.academyExamAttempt.update({where:{id:expiring.id},data:{startedAt:new Date(Date.now()-120000),expiresAt:new Date(Date.now()-60000)}});
+      expiredAttempt=ok(await call(f.student,assessmentBase()+'/attempts/'+expiring.id));
+      assert.equal(expiredAttempt.status,'EXPIRED');assert.equal(expiredAttempt.passed,false);assert.equal(expiredAttempt.percent,0);
+      assert.equal(await originalSnapshot(),before);
+      await noEffects(async()=>call(instructor,enrollPath()+'/complete','POST',await completeBody()),409);
+      assert.equal(await db.trainingCertificate.count(),0);
+    });
+    await check('a genuine weighted formal pass alone never signs skills, completes the enrollment or creates a certificate',async()=>{
+      const before=await originalSnapshot();
+      acceptedAttempt=await submitAttempt(await startAttempt(formalExam),2);
+      assert.equal(acceptedAttempt.passed,true);assert.equal(acceptedAttempt.scorePoints,4);assert.equal(acceptedAttempt.maxPoints,5);assert.equal(acceptedAttempt.percent,80);
+      assert.equal(await originalSnapshot(),before);
+      assert.equal(await db.trainingSkill.count({where:{trainingStage:{trainingRecordId:record.id},signedOffAt:{not:null}}}),0);
+      assert.equal((await currentEnrollment()).status,'ACTIVE');assert.notEqual((await db.trainingRecord.findUniqueOrThrow({where:{id:record.id}})).status,'COMPLETED');
+      await noEffects(async()=>call(instructor,enrollPath()+'/complete','POST',await completeBody()),409);await noEffects(recommendation,409);
+      assert.equal(await db.trainingCertificate.count(),0);
+    });
     await check('publishing and withdrawing replacement policy B cannot replace or invalidate an enrollment pinned to still-approved source A',async()=>{
       const pinned=await db.academyCurriculumVersion.findUniqueOrThrow({where:{id:curriculum.id}}),binding=await db.academyEnrollmentBinding.findUniqueOrThrow({where:{enrollmentId:enrollment.id}});
       assert.ok(pinned.catalogHash);assert.equal(binding.curriculumVersionId,curriculum.id);
@@ -272,6 +339,39 @@ export async function runAcademyOperationalAcceptance(){
         const signed=ok(await call(instructor,'/training/skills/'+skill.id+'/assessment','PATCH',{status:'COMPETENT'}));assert.equal(signed.signedOffByInstructorId,instructor.id);assert.ok(signed.signedOffAt);
       }
       await noEffects(recommendation,409);
+    });
+    await check('missing, failed, expired, foreign, wrong-curriculum and corrupted formal receipts block native completion after human requirements are satisfied',async()=>{
+      // Every positive skill and session above came from its original HTTP
+      // command. The following are temporary negative integrity faults only.
+      for(const data of [
+        {studentAccountId:f.secondStudent.id},
+        {examHash:'0'.repeat(64)},
+        {submissionHash:'0'.repeat(64)},
+        {percent:79},
+        {answers:formalQuestions.map(question=>({questionId:question.id,optionId:'b'}))},
+        {status:'EXPIRED',scorePoints:0,percent:0,passed:false},
+      ])await f.changed('academyExamAttempt',{id:acceptedAttempt.id},data,formalBlocked);
+      await f.changed('academyExamVersion',{id:formalExam.id},{curriculumVersionId:otherCurriculum.id},formalBlocked);
+      await f.changed('academyExamAttempt',{id:acceptedAttempt.id},{studentAccountId:f.secondStudent.id},async()=>{
+        assert.equal((await db.academyExamAttempt.findUniqueOrThrow({where:{id:failedAttempt.id}})).passed,false);
+        assert.equal((await db.academyExamAttempt.findUniqueOrThrow({where:{id:expiredAttempt.id}})).status,'EXPIRED');
+        await formalBlocked();
+        // A genuine passing formative receipt cannot become a formal receipt
+        // by retagging its logical key; that key is part of reviewed exam hash.
+        // Use an otherwise unused version slot so the database uniqueness
+        // constraint does not hide the reviewed-key integrity check itself.
+        await f.changed('academyExamVersion',{id:formativeExam.id},{examKey:formalExamKey,version:99},formalBlocked);
+      });
+      assert.equal((await currentEnrollment()).status,'ACTIVE');assert.equal(await db.trainingCertificate.count(),0);
+    });
+    await check('a new still-published same-key revision does not erase a valid old pass and passing never completes native training automatically',async()=>{
+      const before=await originalSnapshot();
+      backupAttempt=await submitAttempt(await startAttempt(formalExam),3);assert.equal(backupAttempt.passed,true);assert.equal(backupAttempt.percent,100);
+      assert.equal(await originalSnapshot(),before);assert.equal((await currentEnrollment()).status,'ACTIVE');assert.equal(await db.trainingCertificate.count(),0);
+      formalRevision=await draftExam(formalExamKey,'Synthetic stricter formal examination revision',100);
+      assert.equal(formalRevision.version,2);assert.equal((await db.academyExamVersion.findUniqueOrThrow({where:{id:formalExam.id}})).state,'PUBLISHED');
+      assert.equal((await db.academyExamAttempt.findUniqueOrThrow({where:{id:acceptedAttempt.id}})).percent,80);
+      assert.equal(await db.academyExamAttempt.count({where:{examVersionId:formalRevision.id}}),0);
       const result=ok(await call(instructor,enrollPath()+'/complete','POST',await completeBody()));assert.equal(result.status,'COMPLETED');
       const completed=await currentEnrollment();assert.equal(completed.status,'COMPLETED');
       assert.equal((await db.trainingRecord.findUniqueOrThrow({where:{id:record.id}})).status,'COMPLETED');assert.equal(await db.trainingCertificate.count(),0);
@@ -283,12 +383,39 @@ export async function runAcademyOperationalAcceptance(){
       // relative to the actual enrollment and recommending instructor.
       await db.roleAssignment.create({data:{accountId:instructor.id,role:'REVIEWER',status:'ACTIVE'}});
       await noEffects(()=>call(instructor,'/training/certificates/'+first.id+'/decision','POST',decision),403);
+      // This isolated source-withdrawal fault is restored in finally. It tests
+      // approval denial, not a production recovery or an HTTP un-revoke path.
+      await f.changed('academyExamVersion',{id:formalExam.id},{state:'REVOKED',closedByAccountId:f.reviewer.id,closedAt:new Date(),closeReason:reason},async()=>{
+        for(const reviewer of [f.reviewer,f.creator])await noEffects(()=>call(reviewer,'/training/certificates/'+first.id+'/decision','POST',decision),409);
+        const row=ok(await call(f.reviewer,'/training/certificates/'+first.id));
+        assert.equal(row.canApprove,false);assert.ok(row.completionReadiness.reasonCodes.includes('ACADEMY_REQUIRED_EXAMS_NOT_PASSED'));
+        assert.equal((await db.trainingCertificate.findUniqueOrThrow({where:{id:first.id}})).status,'RECOMMENDED');
+      });
       certificate=ok(await call(f.reviewer,'/training/certificates/'+first.id+'/decision','POST',decision));assert.equal(certificate.status,'APPROVED');
       assert.equal(certificate.internalResult.scope,'HYDROLAND_INTERNAL');assert.match(certificate.internalResult.certificateNumber,/^HYD-TRN-/);
       assert.equal(certificate.externalCertification.status,'NOT_CONNECTED');assert.equal(certificate.externalCertification.officialIssuance,false);assert.equal(certificate.externalCertification.certificateNumber,null);
       const own=ok(await call(f.student,'/training/mine/certificates'));assert.ok(own.items.some(item=>item.id===certificate.id));
       assert.equal(await db.trainingCertificate.count({where:{trainingRecordId:record.id}}),1);
       const retained=await db.auditEvent.findFirstOrThrow({where:{resourceId:certificate.id,action:'training.certificate_decided'}});assert.match(retained.metadata.approvalSourceDigest,/^[a-f0-9]{64}$/);
+      approvedSourceDigest=retained.metadata.approvalSourceDigest;
+    });
+    await check('the approval digest pins the accepted formal receipt even when another genuine same-exam pass remains current',async()=>{
+      const source=await certificateSource();assert.ok(source);
+      assert.ok(JSON.stringify(source).includes(approvedSourceDigest));
+      await f.changed('academyExamAttempt',{id:acceptedAttempt.id},{studentAccountId:f.secondStudent.id},async()=>{
+        const readiness=ok(await call(instructor,'/training/professional/me/certificates')).find(row=>row.trainingRecordId===record.id);
+        assert.equal(readiness.completionReadiness.ready,true,'The genuine backup pass still satisfies the current mandatory gate.');
+        assert.equal(await certificateSource(),null,'A different accepted attempt must not silently inherit the original approval digest.');
+      });
+      assert.deepEqual(await certificateSource(),source);
+    });
+    await check('actual formal exam withdrawal blocks current certification evidence while preserving the completed course and original internal decision',async()=>{
+      ok(await call(f.reviewer,assessments+'/exams/'+formalExam.id+'/decision','POST',assessmentDecision(formalExam,'REVOKE')));
+      const readiness=ok(await call(instructor,'/training/professional/me/certificates')).find(row=>row.trainingRecordId===record.id);
+      assert.equal(readiness.completionReadiness.ready,false);assert.ok(readiness.completionReadiness.reasonCodes.includes('ACADEMY_REQUIRED_EXAMS_NOT_PASSED'));
+      await noEffects(recommendation,409);assert.equal(await certificateSource(),null);
+      const history=ok(await call(f.student,'/training/certificates/'+certificate.id));assert.equal(history.status,'APPROVED');assert.equal(history.externalCertification.officialIssuance,false);
+      assert.equal((await currentEnrollment()).status,'COMPLETED');assert.equal((await db.trainingCertificate.findUniqueOrThrow({where:{id:certificate.id}})).status,'APPROVED');
     });
     await check('native program withdrawal removes current authorization without deleting the original completion or internal decision',async()=>{
       const source=await db.policyControl.findUniqueOrThrow({where:{id:program.id}});
@@ -296,6 +423,7 @@ export async function runAcademyOperationalAcceptance(){
       await noEffects(recommendation,409);
       await noEffects(async()=>call(instructor,enrollPath()+'/complete','POST',await completeBody()),409);
       const readiness=ok(await call(instructor,'/training/professional/me/certificates')).find(row=>row.trainingRecordId===record.id);assert.ok(readiness);assert.equal(readiness.completionReadiness.ready,false);
+      const standard=ok(await call(f.centerOwner,'/training/enrollments/'+enrollment.id+'/standard-readiness'));assert.equal(standard.standardPrerequisitesSatisfied,false);
       const history=ok(await call(f.student,'/training/certificates/'+certificate.id));assert.equal(history.status,'APPROVED');assert.equal(history.externalCertification.officialIssuance,false);
       assert.equal((await currentEnrollment()).status,'COMPLETED');assert.equal((await db.trainingSession.findUniqueOrThrow({where:{id:session.id}})).status,'COMPLETED');
       assert.equal((await db.trainingCertificate.findUniqueOrThrow({where:{id:certificate.id}})).status,'APPROVED');
@@ -304,8 +432,9 @@ export async function runAcademyOperationalAcceptance(){
     const evidence={suite:'ACADEMY_ORIGINAL_ONLINE_OPERATIONAL_HTTP_POSTGRESQL',synthetic:true,realOperationalAcceptance:false,seededActiveEnrollment:false,seededCanonicalSession:false,officialAgencyIssuance:false,
       passed:checks.length,failed:0,checks,runtimeCodeUnchanged:true,runtimeBefore:beforeRuntime.hash,runtimeAfter:afterRuntime.hash,
       sourceScope:'Synthetic separately approved original native profile; no actual content rights, issuer authority or real person activity is asserted.',
-      journey:{domainId:domain.id,agencyId:agency.id,catalogCourseId:course.id,nativeProfileId:program.id,nativeProfileHash:program.hash,enrollmentId:enrollment.id,recordId:record.id,sessionId:session.id,certificateId:certificate.id},
-      notes:['Identities, issuer-bound credential records, organization membership and managed evidence sources are synthetic fixture inputs.','Temporary negative fault injections are restored; they never activate an enrollment or create a session, signed skill or certificate.','Original HTTP commands create the PENDING enrollment, assign its instructor, adopt its reviewed source, refresh actual test consent, activate it, record attendance, sign skills, complete it and independently approve an internal certificate.','No external provider or agency certification is connected, called or claimed.']};
+      journey:{domainId:domain.id,agencyId:agency.id,catalogCourseId:course.id,nativeProfileId:program.id,nativeProfileHash:program.hash,enrollmentId:enrollment.id,recordId:record.id,sessionId:session.id,certificateId:certificate.id,requiredExamKey:formalExamKey,acceptedExamVersionId:formalExam.id,acceptedAttemptId:acceptedAttempt.id,acceptedPercent:80,backupAttemptId:backupAttempt.id,publishedSameKeyRevisionId:formalRevision.id,approvalSourceDigest:approvedSourceDigest},
+      formalExamGate:{requiredByPinnedCatalogPolicy:true,positiveAttemptsSubmittedThroughHttp:true,failedAndExpiredRejected:true,wrongOwnerCurriculumHashAndRetagRejected:true,passAloneDoesNotSignCompleteOrCertify:true,currentSourceRequiredAtIndependentApproval:true,approvalDigestPinsAcceptedReceipt:true,actualExamWithdrawalRetainsHistory:true},
+      notes:['Identities, issuer-bound credential records, organization membership and managed evidence sources are synthetic fixture inputs.','Temporary negative fault injections are restored; they never activate an enrollment or create a session, signed skill or certificate.','The pre-approval source withdrawal is a bounded synthetic fault only; restoring it is not a production recovery path. Actual HTTP exam withdrawal is exercised after approval with no recovery claimed.','Original HTTP commands create the PENDING enrollment, assign its instructor, adopt its reviewed source, refresh actual test consent, activate it, submit graded formal attempts, record attendance, sign skills, complete it and independently approve an internal certificate.','No external provider or agency certification is connected, called or claimed.']};
     if(process.env.ACADEMY_OPERATIONAL_EVIDENCE_FILE)await writeFile(process.env.ACADEMY_OPERATIONAL_EVIDENCE_FILE,JSON.stringify(evidence,null,2));
     console.log(JSON.stringify(evidence));return evidence;
   }finally{await f.close();}

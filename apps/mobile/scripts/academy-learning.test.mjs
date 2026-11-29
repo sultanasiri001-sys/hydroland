@@ -107,3 +107,21 @@ console.log('PASS native reviewed ONLINE/CLASSROOM/SURFACE omit depth; water con
  } finally {await w.close();}
 }
 console.log('PASS native PLANNED+RESERVED blocks all provider writes; fresh current plan retains explicit confirmation');
+{
+ const w = await productWorld(); try {
+  w.fixture.data.profile.roleAssignments.push({id: 'exam-requirement-instructor', role: 'INSTRUCTOR', status: 'ACTIVE'}); w.fixture.data.enrollments[0].status = 'ACTIVE';
+  const required={...exam,id:'required',examKey:'REQUIRED',title:'Current required exam',requiredForCompletion:true},formative={...exam,id:'formative',title:'Current formative exam',requiredForCompletion:false},legacy={...exam,id:'legacy',title:'Exam without flag'};
+  w.setHandler((route,init,next)=>{
+   if(route===base)return response({enrollmentId,title:'Current curriculum',lessons:[lesson]});
+   if(route===exams+'/exams')return response({enrollmentId,exams:[required,formative,legacy],practicals:[],requiredExamKeys:['REQUIRED','UNPUBLISHED_KEY']});
+   if(route==='/training/professional/me/assignments')return response([{enrollmentId,courseCode:'CURRENT_PROGRAM',status:'ACTIVE',student:{displayName:'Current learner'}}]);
+   if(route.endsWith('/'+enrollmentId+'/plan'))return response({enrollmentId,courseCode:'CURRENT_PROGRAM',enrollmentStatus:'ACTIVE',record:{updatedAt:'2026-11-29T00:00:00.000Z'},stages:[],canEdit:false,canComplete:false});
+   if(route.endsWith('/'+enrollmentId+'/standard-options'))return response({enrollmentId,profiles:[],canSelect:false});
+   if(route==='/training/academy/assessments/professional/enrollments/'+enrollmentId+'/progress')return response({enrollmentId,exams:[],practicals:[],requiredExams:[required],requiredExamKeys:['REQUIRED','UNPUBLISHED_KEY']});
+   return next();
+  });
+  await w.login();await w.mount('app/training.tsx',{enrollmentId});await w.until(()=>w.has('academy-tab-EXAMS'),'current academy');await w.press('academy-tab-EXAMS');await w.until(()=>w.has('academy-exam-required'),'required exam flag');assert.ok(w.text().includes('مطلوب لإتمام الدورة'));assert.ok(w.has('academy-exam-formative'));assert.ok(w.has('academy-required-exam-missing'));assert.ok(!w.text().includes('UNPUBLISHED_KEY'));await w.press('change-language');assert.ok(w.text().includes('Required for course completion'));assert.ok(w.text().includes('passing alone does not establish competence or issue a certificate'));assert.ok(w.text().includes('Formative exam'));
+  await w.press('training-tab-PROFESSIONAL');await w.until(()=>w.has('professional-plan-'+enrollmentId),'assigned instructor plan');await w.press('professional-plan-'+enrollmentId);await w.until(()=>w.has('academy-exam-required'),'unattempted required instructor exam');assert.ok(w.text().includes('No current passing result is recorded'));assert.ok(!w.has('academy-exam-result'));assert.ok(!w.calls.some(call=>call.init.method==='POST'&&call.route.startsWith('/training/')));
+ }finally{await w.close();}
+}
+console.log('PASS native required/formative badges preserve missing flags and disclose pending required exams without certificate or competence writes');

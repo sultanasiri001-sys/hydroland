@@ -4,6 +4,15 @@ import { assertCatalogParent, catalogDefinition, catalogHash, catalogObject, cat
 
 const snapshot=definition=>({kind:'COURSE',code:'MARINE-NAV-101',parentId:'2a225753-d44d-449a-854a-5d65b038db47',centerOrganizationId:'2e8e5087-2750-438a-bda9-3b9086397785',courseCode:'MARINE-NAV-101',title:'Synthetic coastal navigation',description:'Synthetic acceptance material',definition});
 
+test('mandatory examination keys are explicit bounded unique reviewed policy and never appear on legacy definitions',()=>{
+ assert.equal(Object.hasOwn(catalogDefinition({minimumAge:18}),'requiredExamKeys'),false);
+ assert.deepEqual(catalogDefinition({requiredExamKeys:[]}).requiredExamKeys,[]);
+ assert.deepEqual(catalogDefinition({requiredExamKeys:[' FINAL.B:2 ','FINAL_A']}).requiredExamKeys,['FINAL.B:2','FINAL_A']);
+ assert.equal(catalogHash(snapshot({requiredExamKeys:['FINAL_A','FINAL.B:2']})),catalogHash(snapshot({requiredExamKeys:['FINAL.B:2','FINAL_A']})));
+ assert.notEqual(catalogHash(snapshot({})),catalogHash(snapshot({requiredExamKeys:['FINAL_A']})));
+ for(const value of [null,'FINAL_A',Array.from({length:21},(_,i)=>'FINAL_'+i),['FINAL',' FINAL '],[''],['a'.repeat(81)],['contains space'],['<script>'],['اختبار'],['.FINAL']])assert.throws(()=>catalogDefinition({requiredExamKeys:value}));
+});
+
 test('reviewed catalog policy hashes survive PostgreSQL JSONB key reordering',()=>{
  const policy={minimumAge:16,passingPercent:75,maximumAttempts:2,timeLimitMinutes:30,prerequisiteCourseCodes:['NAV-BASIC'],requiredCredentialTitles:['Synthetic prerequisite'],requiredCredentials:[{issuer:'SYNTHETIC-AGENCY',title:'Verified prerequisite'}],practicalRequirements:['CHART-READING']};
  const reordered=Object.fromEntries(Object.entries(policy).reverse());

@@ -12,6 +12,9 @@ import { participationTrainingGate } from '../participation/participation-evalua
 import { TRAINING_STANDARD_CATEGORY, approvedTrainingProfile, readApprovedTrainingProfile } from './training-standard-source';
 import { assertAcademyLearner } from './academy-catalog-integrity';
 import { catalogDefinition } from './academy-catalog-contract';
+import type { AcceptedAcademyExamEvidence } from './academy-assessment-integrity';
+
+export type TrainingStandardCompletionBinding=TrainingStandardBinding&{requiredExamEvidence?:AcceptedAcademyExamEvidence[]};
 
 const CATEGORY = TRAINING_STANDARD_CATEGORY;
 const json = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -256,11 +259,20 @@ async function boundTrainingEvidence(tx: Prisma.TransactionClient, enrollmentId:
   }
   return { enrollment, profile, binding, documents, verifiedFormCodes, acceptedSkills, completedSkillCodes, progressionPolicy, progressionEvidence, qualifyingDives };
 }
-export async function assertTrainingStandardCompletion(tx: Prisma.TransactionClient, enrollmentId: string) {
+export async function assertTrainingStandardCompletion(tx: Prisma.TransactionClient, enrollmentId: string):Promise<TrainingStandardCompletionBinding> {
   const { enrollment, profile, binding, verifiedFormCodes, completedSkillCodes, qualifyingDives } = await boundTrainingEvidence(tx, enrollmentId);
   const record = enrollment.record;
   const gaps = trainingCompletionGaps(profile, { completedSessions: record?.sessions.filter(session => session.status === 'COMPLETED').length || 0, completedSkillCodes, verifiedFormCodes, verifiedOpenWaterDives: qualifyingDives, verifiedOpenWaterMinutes: 0 });
   if (gaps.length) throw new ConflictException({ code: 'TRAINING_STANDARD_EVIDENCE_REQUIRED', gaps, message: 'لم تكتمل أدلة برنامج المنظمة: المهارات والجلسات والنماذج والغوصات الموثقة.' });
+  const academy=await linkedAcademyPolicy(tx,enrollment);
+  if(academy?.policy.requiredExamKeys?.length){
+    // Load the additional learning gate only for explicitly configured courses.
+    // Native legacy source contracts remain dependency-free before installation.
+    const {assertRequiredAcademyExamEvidence}=await import('./academy-assessment-integrity');
+    const requiredExamEvidence=await assertRequiredAcademyExamEvidence(tx,{enrollmentId,studentAccountId:enrollment.studentAccountId,
+      centerOrganizationId:enrollment.centerOrganizationId,courseCode:enrollment.courseCode,policy:academy.policy});
+    return{...binding,requiredExamEvidence};
+  }
   return binding;
 }
 

@@ -76,7 +76,7 @@ async function createNode(author,reviewer,body){
   await input(host,'kind').selectOption(body.kind);await input(host,'code').fill(body.code);await input(host,'title').fill(body.title);
   if(body.parentId)await input(host,'parentId').selectOption(body.parentId);
   if(body.kind==='COURSE')await input(host,'centerOrganizationId').selectOption(f.center.id);
-  if(body.definition){await host.locator('details > summary').click();for(const[key,value]of Object.entries(body.definition))await input(host,key).fill(String(value));}
+  if(body.definition){await host.locator('details > summary').click();for(const[key,value]of Object.entries(body.definition))await input(host,key).fill(Array.isArray(value)?value.join('\n'):String(value));}
   let node=await save(author,host,'/admin/catalog');node=node.node??node;
   node=await nodeDecision(author,node,'SUBMIT');
   await tab(reviewer,'catalog');await refresh(reviewer);node=await nodeDecision(reviewer,node,'PUBLISH');
@@ -108,10 +108,17 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     const suffix=randomUUID().slice(0,8).toUpperCase(),courseCode='QA_NAV_'+suffix;
     const domain=await createNode(author,reviewer,{kind:'DOMAIN',code:'QA_DOMAIN_'+suffix,title:'اختبار اصطناعي: الملاحة البحرية '+suffix});
     const agency=await createNode(author,reviewer,{kind:'AGENCY',code:'QA_NEW_AGENCY_'+suffix,title:'Synthetic newly configured navigation agency '+suffix,parentId:domain.id});
-    const course=await createNode(author,reviewer,{kind:'COURSE',code:courseCode,title:'Synthetic maritime navigation course '+suffix,parentId:agency.id,definition:{minimumAge:18,passingPercent:70,maximumAttempts:2,timeLimitMinutes:10}});
+    const requiredExamKey='QA_EXAM_'+suffix;
+    const course=await createNode(author,reviewer,{kind:'COURSE',code:courseCode,title:'Synthetic maritime navigation course '+suffix,parentId:agency.id,definition:{minimumAge:18,passingPercent:70,maximumAttempts:2,timeLimitMinutes:10,requiredExamKeys:[requiredExamKey]}});
     expect(course.state).toBe('PUBLISHED');
+    expect(course.definition.requiredExamKeys).toEqual([requiredExamKey]);
     await screenshot(author,testInfo,'01-arbitrary-domain-agency-course-ar-desktop');
     const row=panel(author).locator('[data-academy-node="'+course.id+'"]');
+    await row.locator('[data-academy-action="edit-node"]').click();
+    const policyEditor=form(author,'catalog');await policyEditor.locator('details > summary').click();
+    await expect(input(policyEditor,'requiredExamKeys')).toHaveValue(requiredExamKey);
+    await elementScreenshot(input(policyEditor,'requiredExamKeys').locator('xpath=..'),testInfo,'01b-required-formal-exam-policy-ar-detail');
+    await policyEditor.locator('[data-academy-action="cancel-node-edit"]').click();
     await row.locator('[data-academy-action="offer-node"]').click();let host=form(author,'offer');
     for(const[key,value]of Object.entries({description:reference,locationName:'Synthetic loopback laboratory',startsAt:localDate(f.dates.startsAt),endsAt:localDate(f.dates.endsAt),capacity:'10',priceMinor:'0'}))await input(host,key).fill(value);
     const provision=await save(author,host,'/admin/catalog/'+course.id+'/offer');const offerId=provision.offerId;
@@ -152,7 +159,7 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     const question=await save(author,host,'/assessments/centers/'+f.center.id+'/questions');
     await tab(reviewer,'review');await refresh(reviewer);await independentReview(reviewer,'question',question.id,'/assessments/questions/'+question.id+'/decision');
     await tab(author,'exams');await refresh(author);await selectScope(author,offerId,curriculum.id);host=form(author,'exam');
-    for(const[key,value]of Object.entries({examKey:'QA_EXAM_'+suffix,title:'Synthetic navigation exam '+suffix,passPercent:'70',maxAttempts:'2',timeLimitMinutes:'10'}))await input(host,key).fill(value);
+    for(const[key,value]of Object.entries({examKey:requiredExamKey,title:'Synthetic navigation exam '+suffix,passPercent:'70',maxAttempts:'2',timeLimitMinutes:'10'}))await input(host,key).fill(value);
     await host.locator('[name="questionVersionId"][value="'+question.id+'"]').check();
     const exam=await save(author,host,'/assessments/curricula/'+curriculum.id+'/exams');
     await tab(reviewer,'review');await refresh(reviewer);await independentReview(reviewer,'exam',exam.id,'/assessments/exams/'+exam.id+'/decision');
@@ -168,6 +175,7 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     await student.evaluate(()=>window.HydrolandTraining.reload('student'));
     await student.locator('[data-academy-open="'+enrollment.id+'"]').click();
     await expect(privatePanel(student)).toContainText(curriculum.title);
+    await expect(privatePanel(student).locator('[data-learning-exam="'+exam.id+'"] [data-academy-exam-requirement="required"]')).toHaveText('مطلوب لإتمام الدورة');
     const manifest=f.ok(await f.call(f.student,'/training/academy/mine/enrollments/'+enrollment.id));
     const original=JSON.stringify(await Promise.all([f.db.trainingEnrollment.findUnique({where:{id:enrollment.id}}),f.db.trainingRecord.findMany(),f.db.trainingSkill.findMany(),f.db.trainingSession.findMany(),f.db.trainingCertificate.findMany(),f.db.financeEntry.findMany()]));
     for(const lesson of manifest.lessons){
@@ -189,6 +197,8 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     const mobile=await boot(await context({viewport:{width:390,height:844},isMobile:true,deviceScaleFactor:1}),f.student,'student','en');
     await mobile.locator('[data-academy-open="'+enrollment.id+'"]').click();await expect(privatePanel(mobile)).toContainText('Synthetic navigation curriculum');
     await expect(privatePanel(mobile)).toContainText('Learning and assessments');await expect(privatePanel(mobile)).toContainText('Passed');await noOverflow(mobile);
+    await expect(privatePanel(mobile).locator('[data-learning-exam="'+exam.id+'"] [data-academy-exam-requirement="required"]')).toHaveText('Required for course completion');
+    await elementScreenshot(privatePanel(mobile).locator('[data-learning-exam="'+exam.id+'"]'),testInfo,'05e-required-formal-exam-en-mobile-detail');
     await screenshot(mobile,testInfo,'05-learning-result-en-mobile');
     await elementScreenshot(privatePanel(mobile).locator('[data-academy-learning] > .hl-academy-box').first(),testInfo,'05b-learning-progress-en-mobile-detail');
     await elementScreenshot(privatePanel(mobile).locator('[data-academy-exam-result]'),testInfo,'05c-exam-grade-en-mobile-detail');
@@ -217,7 +227,7 @@ test('No-Code academy completes real non-diving author, independent reviewer and
     expect(await f.db.academyCurriculumVersion.count({where:{offerId}})).toBe(2);expect(await f.db.academyLessonAcknowledgement.count({where:{enrollmentId:enrollment.id}})).toBe(3);
     const grades=f.ok(await f.call(f.student,'/training/academy/assessments/mine/enrollments/'+enrollment.id+'/results'));expect(JSON.stringify(grades)).toContain('100');
     const after=await runtimeFingerprint();assert.equal(after.hash,runtime.hash);expect(f.externalAttempts).toEqual([]);
-    const evidence={suite:'ACADEMY_COMPLETE_LIVE_BROWSER_NO_CODE',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,responsiveWeb:true,nativeMobileDeviceAcceptance:false,nonDivingDomainId:domain.id,newAgencyId:agency.id,courseId:course.id,actions:['UI domain/agency/course creation','UI independent publication','UI original offer activation','UI private media upload/publication','UI ordered text/PDF/video curriculum','UI independent curriculum publication','UI question/exam authoring and independent publication','UI native student enrollment','UI curriculum assignment after synthetic admission/consent gate','UI private PDF download and genuine blob video playback','UI exact-revision reading acknowledgement','UI timed exam start/submission and server 100% grade','AR/EN desktop/mobile screenshots','UI new curriculum version and independent publication','UI agency archive immediately denies access'],runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,originalTrainingAndFinanceUnchanged:true,requests:f.requests,blockedThirdPartyResources:f.blockedExternal,limitations:['Admission activation and approved participation sources are synthetic test preconditions.','No genuine content rights, external agency accreditation, real Zoom call, real practical sign-off or operational certificate acceptance is claimed.']};
+    const evidence={suite:'ACADEMY_COMPLETE_LIVE_BROWSER_NO_CODE',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,responsiveWeb:true,nativeMobileDeviceAcceptance:false,nonDivingDomainId:domain.id,newAgencyId:agency.id,courseId:course.id,requiredExamKey,formalRequirementConfiguredThroughUi:true,requiredLearnerBadgeVerified:true,actions:['UI domain/agency/course creation','UI independent publication','UI original offer activation','UI private media upload/publication','UI ordered text/PDF/video curriculum','UI independent curriculum publication','UI question/exam authoring and independent publication','UI native student enrollment','UI curriculum assignment after synthetic admission/consent gate','UI private PDF download and genuine blob video playback','UI exact-revision reading acknowledgement','UI timed exam start/submission and server 100% grade','AR/EN desktop/mobile screenshots','UI new curriculum version and independent publication','UI agency archive immediately denies access'],runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,originalTrainingAndFinanceUnchanged:true,requests:f.requests,blockedThirdPartyResources:f.blockedExternal,limitations:['Admission activation and approved participation sources are synthetic test preconditions.','No genuine content rights, external agency accreditation, real Zoom call, real practical sign-off or operational certificate acceptance is claimed.']};
     await testInfo.attach('real-api-no-code-evidence',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
   }finally{await Promise.allSettled(contexts.map(c=>c.close()));await f.close();}
 });

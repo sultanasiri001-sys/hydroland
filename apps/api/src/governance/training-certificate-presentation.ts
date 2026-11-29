@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { Prisma, TrainingCertificate } from '@prisma/client';
 import { notConnectedExternalCertification } from './training-certification-contract';
+import type { AcceptedAcademyExamEvidence } from './academy-assessment-integrity';
 
 export const certificateActions = {
   recommended: 'training.certificate_recommended', decided: 'training.certificate_decided',
@@ -17,6 +18,14 @@ export function certificateEvidenceDigest(value: unknown): string {
     return input;
   };
   return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+}
+/** Only verified, required examination receipts participate in a new approval.
+ * Absence/empty requirements preserves the exact legacy evidence object. */
+export function certificateRequiredExamEvidence(evidence?:readonly AcceptedAcademyExamEvidence[]){
+  if(!evidence?.length)return{};
+  return{requiredAcademyExams:evidence.map(row=>({examKey:row.examKey,examVersionId:row.examVersionId,examHash:row.examHash,
+    attemptId:row.attemptId,submissionHash:row.submissionHash,scorePoints:row.scorePoints,maxPoints:row.maxPoints,percent:row.percent,passed:row.passed}))
+    .sort((a,b)=>a.examKey<b.examKey?-1:a.examKey>b.examKey?1:0)};
 }
 export const certificateStateDigest = (row: TrainingCertificate) => certificateEvidenceDigest({
   id: row.id, trainingRecordId: row.trainingRecordId, studentAccountId: row.studentAccountId, courseCode: row.courseCode,
