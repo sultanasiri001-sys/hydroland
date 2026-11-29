@@ -184,3 +184,24 @@ test('center saves percentage, fixed, combined or salary-only instructor terms a
  expect(writes.map(v=>[v.mode,v.rateBps,v.fixedMinor,v.expectedRevision])).toEqual([['PERCENTAGE',1250,0,0],['FIXED',0,8000,1],['FIXED_PLUS_PERCENTAGE',1250,8000,2],['SALARY_ONLY',0,0,3]]);
  await toggle.click();await toggle.click();await expect(form.locator('select')).toHaveValue('SALARY_ONLY');await expect(form.locator('[data-salary]')).toBeVisible();
 });
+
+
+test('D02 academy title is bilingual and retains the authorized center route',async({page})=>{
+ const state=await install(page);
+ const nav=page.locator('.hl-role-dashboard[data-role="center"] [data-portal-label="التدريب والدورات"]');
+ await expect(nav).toContainText('أكاديمية التدريب');
+ await expect(nav).toHaveAttribute('data-hl-nav-route','center-training');
+ await nav.click();
+ const panel=page.locator('#hl-center-training');
+ await expect(panel).toBeVisible();
+ await expect(panel.locator('header h2')).toHaveText('أكاديمية التدريب');
+ await page.evaluate(()=>window.HydrolandI18n.setLocale('en'));
+ await expect(nav).toContainText('Training Academy');
+ await expect(panel.locator('header h2')).toHaveText('Training Academy');
+ await expect(panel.locator('[data-center-training-route="assignments"]')).toHaveCount(1);
+ await page.evaluate(()=>window.HydrolandI18n.setLocale('ar'));
+ await expect(panel.locator('header h2')).toHaveText('أكاديمية التدريب');
+ state.active=false;
+ await page.evaluate(async()=>{await window.HydrolandPortalAccess.refreshPortalAccess();window.HydrolandPortalFreshness.enforce();});
+ await expect(panel).toHaveCount(0);
+});

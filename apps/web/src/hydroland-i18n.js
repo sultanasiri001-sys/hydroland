@@ -10,6 +10,7 @@
   "الرحلات والأنشطة": "Trips and activities",
   "الرحلات": "Trips",
   "التدريب": "Training",
+  "أكاديمية التدريب": "Training Academy",
   "المتجر": "Store",
   "المجتمع": "Community",
   "السلامة": "Safety",

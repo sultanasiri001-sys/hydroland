@@ -10,7 +10,7 @@
   "مبلغ ثابت فقط": "Fixed amount only",
   "مبلغ ثابت مع نسبة": "Fixed amount plus percentage",
   "راتب فقط (بدون استحقاق إضافي عن الدورة)": "Salary only (no additional course compensation)",
-  "مركز التدريب والدورات": "Training and courses center",
+  "أكاديمية التدريب": "Training Academy",
   "سجلك التدريبي المباشر": "Your live training record",
   "دوراتي": "My courses",
   "دورات نشطة": "Active courses",
@@ -180,7 +180,7 @@
   if(!host||document.querySelector('.hl-training'))return;
   const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const section=document.createElement('section');section.className='hl-training';
-  uiLocale.setHTML(section, uiLocale.html`<header class="hl-training-head"><div><small>HYDROLAND LEARNING</small><h3>مركز التدريب والدورات</h3></div><span>سجلك التدريبي المباشر</span><button type="button" data-training-my-certificates hidden>نتائجي وشهاداتي الداخلية</button></header><div class="hl-training-grid"><article class="hl-training-card"><small>دوراتي</small><b data-training-count>—</b></article><article class="hl-training-card"><small>دورات نشطة</small><b data-training-active>—</b></article><article class="hl-training-card"><small>دورات مكتملة</small><b data-training-completed>—</b></article><article class="hl-training-card"><small>متوسط التقدم</small><b data-training-progress>—</b></article></div><div class="hl-training-main"><section class="hl-training-panel"><h4>مساري التدريبي</h4><div class="hl-course-list" data-training-list><p>سجل الدخول لعرض بيانات التدريب.</p></div></section></div>`);
+  uiLocale.setHTML(section, uiLocale.html`<header class="hl-training-head"><div><small>HYDROLAND LEARNING</small><h3>أكاديمية التدريب</h3></div><span>سجلك التدريبي المباشر</span><button type="button" data-training-my-certificates hidden>نتائجي وشهاداتي الداخلية</button></header><div class="hl-training-grid"><article class="hl-training-card"><small>دوراتي</small><b data-training-count>—</b></article><article class="hl-training-card"><small>دورات نشطة</small><b data-training-active>—</b></article><article class="hl-training-card"><small>دورات مكتملة</small><b data-training-completed>—</b></article><article class="hl-training-card"><small>متوسط التقدم</small><b data-training-progress>—</b></article></div><div class="hl-training-main"><section class="hl-training-panel"><h4>مساري التدريبي</h4><div class="hl-course-list" data-training-list><p>سجل الدخول لعرض بيانات التدريب.</p></div></section></div>`);
   host.insertAdjacentElement('afterend',section);
 
   const label=status=>({PENDING:'بانتظار التفعيل',ACTIVE:'نشط',SUSPENDED:'موقوف',COMPLETED:'مكتمل',CANCELLED:'ملغي'}[status]||status||'—');
@@ -419,7 +419,7 @@
     if(mode==='instructor-certificates')return loadProfessionalCertificates();
     if(mode==='student-certificates')return loadProfessionalCertificates(true);
     if(mode==='instructor-earnings')return loadProfessionalEarnings();
-    uiLocale.setText(section.querySelector('.hl-training-head h3'), ...['مركز التدريب والدورات']);
+    uiLocale.setText(section.querySelector('.hl-training-head h3'), ...['أكاديمية التدريب']);
     uiLocale.setText(section.querySelector('.hl-training-head span'), ...['سجلك التدريبي المباشر']);
     section.dataset.trainingMode='student';section.querySelector('[data-training-my-certificates]').hidden=false;
     const studentVersion=certificateVersion,studentSession=auth?.getSessionVersion?.(),studentCurrent=()=>studentVersion===certificateVersion&&studentSession===auth?.getSessionVersion?.()&&auth?.isAuthenticated()&&section.dataset.trainingMode==='student';
