@@ -80,6 +80,14 @@ try {
   await expectReject(()=>ctl.saveCredential(actor,another.id,{secret:second}),'revocation before transaction prevents credential rotation');
   pass(JSON.stringify(storage.get(SEC+another.id))===envelopeBefore&&auditLog.length===auditBeforeRotate,'revoked rotation preserves prior credential and audit');
   verified=true;
+  const registryBeforeDisable=JSON.stringify(storage.get(PREFIX+another.id));
+  const envelopeBeforeDisable=JSON.stringify(storage.get(SEC+another.id));
+  const auditBeforeDisable=auditLog.length;
+  beforeTransaction=()=>{verified=false;};
+  await assert.rejects(()=>ctl.disable(actor,another.id),err=>err?.getStatus?.()===403);
+  checks++;console.log('PASS revoked administrator receives 403 before disabling draft');
+  pass(JSON.stringify(storage.get(PREFIX+another.id))===registryBeforeDisable&&JSON.stringify(storage.get(SEC+another.id))===envelopeBeforeDisable&&auditLog.length===auditBeforeDisable,'revoked disable preserves registry, credential and audit');
+  verified=true;
   console.log('External integration runtime: '+checks+' assertions passed (isolated in-memory fixture, no provider HTTP).');
 } finally {
   if(original===undefined)delete process.env.HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY;
