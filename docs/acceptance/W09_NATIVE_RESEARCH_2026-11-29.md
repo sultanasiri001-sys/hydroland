@@ -1,0 +1,9 @@
+# W09 — Native internal research
+
+The `/research` workspace implements proposal/result fields, evidence selection from existing research-department document versions, revision, independent reviewer candidates, assignment preview/confirmation/revocation, the employee's scoped review inbox, phase decisions, state-transition previews and history. Result references are required. Candidate and list cursors follow the existing API. Record completion can be archived through its displayed plan.
+
+A preview is bound to its request inputs: changing inputs invalidates it, including when the old response arrives late. An uncertain new-record response freezes further creation while the operator reviews the saved list. Source hashes, versions and plan hashes are taken from the service. No client code fabricates independent review, staffing authority, external execution permission or department closure. Research remains internal desk research; no spend, publication, external data collection or model-provider call is performed.
+
+Validation: mobile TypeScript PASS; `node scripts/product-research.test.mjs` **7/7 PASS**. The native React tests execute the repository's API input validators, with Nest exceptions and unused ORM boundaries isolated, and control feature transport responses. They cover actual proposal/reference contracts, uncertain creation, bounded assignment expiry, plan invalidation and late replies, archive confirmation, employee-only access, exact assigned decision pins and logout isolation. They do not assert a real employee's acceptance or hardware execution.
+
+This checkpoint also rejects stale in-flight document source/assignment previews and adds the latter regression to the document suite (**15/15 PASS**). Root owns shared navigation and test script integration; no package lock or shared harness changes are included.

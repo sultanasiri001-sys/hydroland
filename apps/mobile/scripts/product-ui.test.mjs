@@ -52,6 +52,10 @@ await check('navigation rejects external destinations and token-bearing queries'
   for (const route of ['https://outside.invalid', '//outside.invalid', '/login', '/bookings?bookingId=x&token=secret', '/training?enrollmentId=%', '/account?token=x', '/bookings?bookingId=x#secret', ['/trips'], '/__proto__']) assert.equal(safe(route), '/');
   assert.equal(safe('/trips?tripId=a%2Fb'), '/trips?tripId=a%2Fb');
   assert.equal(safe('/notifications'), '/notifications');
+  for (const route of ['constructor', '__proto__', '/documents?documentId=a&documentId=b', '/documents?documentId=a&token=x', '/documents?documentId=%00', '/documents?documentId=a&', '/documents?%64ocumentId=a', '/documents?organizationId=&documentId=a', '/research?documentId=a']) assert.equal(safe(route), '/');
+  assert.equal(safe('/documents?documentId=doc%2F1&organizationId=org%26x'), '/documents?organizationId=org%26x&documentId=doc%2F1');
+  assert.equal(safe('/documents?documentId=doc%2F1'), '/documents?documentId=doc%2F1');
+  assert.equal(safe('/research'), '/research');
 });
 await check('all seven real screens render signed-in HTTP records, without elevated actor input', async w => {
   await w.login();

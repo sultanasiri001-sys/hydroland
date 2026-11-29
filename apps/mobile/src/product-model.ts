@@ -22,6 +22,10 @@ export const destinations = [
   {path: '/center-training', key: 'center-training', ar: 'إدارة التدريب', en: 'Training management', hintAr: 'المناهج والجلسات والتقييم والمراجعة المستقلة', hintEn: 'Standards, sessions, assessment and independent review'},
   {path: '/participation', key: 'participation', ar: 'المشاركة والموافقات', en: 'Participation and consent', hintAr: 'ملف المشارك ومصادر الأهلية والموافقة والسحب', hintEn: 'Participant records, eligibility evidence, consent and withdrawal'},
   {path: '/center-finance', key: 'center-finance', ar: 'مالية المركز', en: 'Center finance', hintAr: 'الوردية والذمم والتسويات وإقفال الفترات', hintEn: 'Shifts, receivables, settlements and period close'},
+  {path: '/documents', key: 'documents', ar: 'الوثائق والمراجعات', en: 'Documents and reviews', hintAr: 'النماذج والأصول والإصدارات والتكليفات المستقلة', hintEn: 'Templates, originals, revisions and independent assignments'},
+  {path: '/research', key: 'research', ar: 'البحث ودراسة السوق', en: 'Research and market intelligence', hintAr: 'المقترحات والنتائج ومراجعة الأدلة', hintEn: 'Proposals, results and evidence review'},
+  {path: '/people', key: 'people', ar: 'الموظفون والموارد البشرية', en: 'People and human resources', hintAr: 'التعيين والعقود والضوابط ومصادر الحضور', hintEn: 'Appointments, contracts, controls and attendance sources'},
+  {path: '/executive-decisions', key: 'executive-decisions', ar: 'القرارات والمتابعة التنفيذية', en: 'Executive decisions and follow-up', hintAr: 'التكليفات الموقعة وتقارير التنفيذ والقرارات المستقلة', hintEn: 'Signed assignments, execution reports and independent decisions'},
   {path: '/notifications', key: 'notifications', ar: 'الإشعارات', en: 'Notifications', hintAr: 'صندوق الوارد وخيارات التواصل', hintEn: 'Inbox and delivery preferences'},
 ] as const;
 export function object(value: unknown): Row {

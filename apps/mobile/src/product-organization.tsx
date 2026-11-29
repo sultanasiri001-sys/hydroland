@@ -10,10 +10,15 @@ import {Facts, State} from './product-record-ui';
 import {Button, Card, Choices, Field, Paragraph, Resource, Screen, SignIn, Toggle} from './product-ui';
 import {OrganizationProcurement} from './product-organization-procurement';
 import {OrganizationCheckout} from './product-organization-checkout';
+import {OrganizationReview} from './product-organization-review';
 
 export default function Organization() {
   const {profile, authKey, t} = useProduct();
-  return <Screen testID="organization-screen" title={t('جهاتي وحجوزاتها', 'My organizations and bookings')}>{profile ? <Organizations key={authKey}/> : <SignIn returnTo="/organization"/>}</Screen>;
+  return <Screen testID="organization-screen" title={t('جهاتي وحجوزاتها', 'My organizations and bookings')}>{profile ? <OrganizationSections key={authKey}/> : <SignIn returnTo="/organization"/>}</Screen>;
+}
+function OrganizationSections() {
+  const {profile, t} = useProduct(), reviewer = roles(profile).some(role => ['ADMIN', 'REVIEWER'].includes(role)), [view, setView] = useState('MINE');
+  return <>{reviewer ? <Choices testID="organizations-section" label={t('مساحة الجهات', 'Organization workspace')} value={view} options={[{value: 'MINE', label: t('جهاتي', 'My organizations')}, {value: 'REVIEW', label: t('مراجعة الجهات', 'Organization review')}]} onChange={setView}/> : null}{reviewer && view === 'REVIEW' ? <OrganizationReview/> : <Organizations/>}</>;
 }
 function Organizations() {
   const {t} = useProduct(), [selected, setSelected] = useState(''), data = useProductResource(signal => organizationApi.mine(signal));

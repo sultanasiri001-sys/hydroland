@@ -12,24 +12,37 @@ import {StoreProvider} from './product-store-provider';
 import {StoreRentals} from './product-store-rentals';
 import {StoreRewards} from './product-store-rewards';
 import {WorkflowForm} from './product-workflow-form';
+import {ApiError} from './api';
 
 export default function StoreScreen() {
   const {t, authKey} = useProduct();
   return <Screen testID="store-screen" title={t('المتجر والخدمات', 'Store and services')}><StoreWorkspace key={authKey}/></Screen>;
 }
 function StoreWorkspace() {
-  const {t, locale, profile} = useProduct(), action = useProductAction();
+  const {t, locale, profile, authKey, current} = useProduct(), action = useProductAction();
   const [tab, setTab] = useState('CATALOG'), [kind, setKind] = useState<StoreKind>('GOODS'), [cart, setCart] = useState<CartLine[]>([]), [orderId, setOrderId] = useState('');
   const [confirmed, setConfirmed] = useState(false), [pending, setPending] = useState<{requestId: string; items: Row[]} | null>(null);
   const pendingRequest = useRef<{requestId: string; items: Row[]} | null>(null), sending = useRef(false);
+  const uncertainOutcome = useRef(false);
   async function submit() {
     if (!profile || !confirmed || !cart.length || sending.current) return;
     sending.current = true;
     const request = pendingRequest.current ?? {requestId: randomUUID(), items: cart.map(line => line.item)};
     pendingRequest.current = request;
     setPending(request);
-    const result = await action.run(() => storeApi.createUnified(request.requestId, request.items), t('حُفظ الطلب؛ يمكنك مراجعة كل بند والدفع من مصدره.', 'The order was saved; review and pay each original line.'));
-    if (result?.id) {pendingRequest.current = null; setOrderId(text(result.id)); setCart([]); setPending(null); setConfirmed(false); setTab('ORDERS');}
+    let rejected = false;
+    const result = await action.run(async () => {
+      try {return await storeApi.createUnified(request.requestId, request.items);}
+      catch (error) {
+        rejected = error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status);
+        if (!rejected) uncertainOutcome.current = true;
+        throw error;
+      }
+    }, t('حُفظ الطلب؛ يمكنك مراجعة كل بند والدفع من مصدره.', 'The order was saved; review and pay each original line.'));
+    if (!current(authKey)) {sending.current = false; return;}
+    if (result?.id) {pendingRequest.current = null; uncertainOutcome.current = false; setOrderId(text(result.id)); setCart([]); setPending(null); setConfirmed(false); setTab('ORDERS');}
+    else if (rejected && !uncertainOutcome.current) {pendingRequest.current = null; setPending(null); setConfirmed(false);}
+    else uncertainOutcome.current = true;
     sending.current = false;
   }
   return <><Choices testID="store-tab" label={t('أقسام المتجر', 'Store sections')} value={tab} options={[

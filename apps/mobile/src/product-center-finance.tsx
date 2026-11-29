@@ -11,8 +11,8 @@ import {FinanceOperations} from './product-finance-operations';
 export default function CenterFinanceScreen() {
   const {profile, authKey, t} = useProduct();
   return <Screen testID="center-finance-screen" title={t('مالية المركز', 'Center finance')} subtitle={t('الورديات والذمم والتسويات والإقفال وفق تعيينك الحالي.', 'Shifts, receivables, settlements and closing under your current assignment.')}>
-    {profile ? <FinanceCenters key={authKey}/> : <SignIn returnTo="/center-finance"/>}
     {profile ? <FinanceOperations key={'operations:' + authKey}/> : null}
+    {profile ? <FinanceCenters key={authKey}/> : <SignIn returnTo="/center-finance"/>}
   </Screen>;
 }
 function FinanceCenters() {

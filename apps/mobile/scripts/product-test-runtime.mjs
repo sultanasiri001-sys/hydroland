@@ -27,8 +27,8 @@ export const deferred = () => {let resolve, reject; const promise = new Promise(
 export const response = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), {status, headers: {'Content-Type': 'application/json'}});
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function productWorld({nativeModules = {}} = {}) {
-  const fixture = createNativeProductFixture();
+export async function productWorld({nativeModules = {}, fixtureOptions = {}} = {}) {
+  const fixture = createNativeProductFixture(fixtureOptions);
   const server = http.createServer((req, res) => {void fixture.handler(req, res).catch(error => {res.writeHead(500); res.end(String(error));});});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;

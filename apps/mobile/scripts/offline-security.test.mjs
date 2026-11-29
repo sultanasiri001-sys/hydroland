@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {world,packageFor,stable,hash,jwt,deferred,response,text,leaseFor,nodes} from './offline-test-world.mjs';
+import {world,packageFor,stable,hash,jwt,deferred,response,text,leaseFor,nodes,nativeAudioBoundary} from './offline-test-world.mjs';
 let passed=0;async function check(name,work){await work();passed++;console.log('PASS',name)}
 await check('ciphertext decoding is canonical, bounded and compatible with the byte-only Android bridge',async()=>{
  const w=world(),{decodeOfflineCiphertext,MAX_OFFLINE_BYTES}=w.load('src/offline-ciphertext.ts');
@@ -12,10 +12,16 @@ await check('ciphertext decoding is canonical, bounded and compatible with the b
  await w.login();await w.download();assert.ok(await w.load('src/trip-intelligence.ts').readOfflineBriefing('trip-a'));
 });
 await check('QA capability fixture uses the same byte decoder and cleans its synthetic encrypted file/key',async()=>{
- const w=world();w.mount('scripts/native-capabilities.tsx');
+ const audio=nativeAudioBoundary(),w=world({}, {'react-native-audio-api':audio.module});w.mount('scripts/native-capabilities.tsx');
  await nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-run').props.onPress();w.render();
  assert.equal(nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-result').props.children,'PASS');
- assert.equal(w.files.size,0);assert.equal(w.secure.size,0);assert.equal(w.calls.length,0);w.unmount();
+ assert.equal(w.files.size,0);assert.equal(w.secure.size,0);assert.equal(w.calls.length,0);assert.deepEqual(audio.stats,{started:1,rendered:1,stopped:0,disconnected:1});w.unmount();
+});
+await check('native audio QA probe fails visibly for missing native module, rendering failure and corrupted graph output',async()=>{
+ for(const mode of ['missing','failure','corrupt']){const audio=nativeAudioBoundary(mode),w=world({}, {'react-native-audio-api':audio.module});w.mount('scripts/native-capabilities.tsx');await nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-run').props.onPress();w.render();assert.equal(nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-result').props.children,'FAIL offline-audio-graph');assert.equal(w.files.size,0);assert.equal(w.secure.size,0);assert.equal(w.calls.length,0);if(mode!=='missing')assert.equal(audio.stats.disconnected,1);w.unmount()}
+});
+await check('native audio QA probe times out without a device, retries, HTTP or retained graph connections',async()=>{
+ const audio=nativeAudioBoundary('timeout'),w=world({}, {'react-native-audio-api':audio.module});w.setTimeoutOverride(10);w.mount('scripts/native-capabilities.tsx');await nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-run').props.onPress();w.render();assert.equal(nodes(w.tree()).find(node=>node.props?.testID==='native-capabilities-result').props.children,'FAIL offline-audio-graph');assert.deepEqual(audio.stats,{started:1,rendered:0,stopped:1,disconnected:1});assert.equal(w.files.size,0);assert.equal(w.secure.size,0);assert.equal(w.calls.length,0);w.unmount();
 });
 await check('all package, metadata and payload bytes are authenticated ciphertext, not plaintext private data',async()=>{const w=world();await w.login();await w.download();assert.ok(w.files.size>=2);for(const raw of w.files.values()){const envelope=JSON.parse(raw);assert.equal(envelope.algorithm,'AES-256-GCM');assert.equal(typeof envelope.ciphertext,'string');assert.equal(raw.includes('Synthetic private briefing'),false);assert.equal(raw.includes('tripId'),false)}assert.equal(JSON.parse(w.secure.get('hydroland.offline.key.v3')).key.length,64)});
 await check('missing native crypto or SecureStore fails before any private download request',async()=>{for(const boundary of ['aes','secure']){const w=world();await w.login();if(boundary==='aes')w.crypto.aesEncryptAsync=undefined;else w.secureStore.isAvailableAsync=async()=>false;await assert.rejects(()=>w.download(),error=>error.code==='OFFLINE_ENCRYPTION_UNAVAILABLE');assert.equal(w.calls.filter(call=>call.route.includes('/mobile-offline/')).length,0);assert.equal(w.files.size,0)}});

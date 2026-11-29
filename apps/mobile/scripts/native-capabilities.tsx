@@ -7,6 +7,7 @@ import * as SecureStore from 'expo-secure-store';
 import {AESEncryptionKey,AESKeySize,AESSealedData,aesEncryptAsync,aesDecryptAsync,randomUUID} from 'expo-crypto';
 import {Directory,File,Paths} from 'expo-file-system';
 import {decodeOfflineCiphertext} from '../src/offline-ciphertext';
+import {probeNativeAudio} from '../scripts/native-audio-capability';
 
 export default function NativeCapabilities(){
  const running=useRef(false),[result,setResult]=useState('READY');
@@ -47,6 +48,7 @@ export default function NativeCapabilities(){
    file.delete();if(file.exists)throw new Error('File cleanup');
    stage='SecureStore-delete';
    await SecureStore.deleteItemAsync(keyName,options);if(await SecureStore.getItemAsync(keyName,options)!==null)throw new Error('Key cleanup');
+   stage='offline-audio-graph';await probeNativeAudio();
   }catch{failure=stage}
   finally{
    try{await SecureStore.deleteItemAsync(keyName,options)}catch{failure=failure||'key-cleanup'}

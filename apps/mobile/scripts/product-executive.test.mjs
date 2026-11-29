@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {apiDomain} from './product-admin-domain.mjs';
+import {act, deferred, productWorld, response} from './product-test-runtime.mjs';
+const reviewDomain = apiDomain('document-forms/internal-document-review.domain');
+const hash = 'a'.repeat(64), ownerHash = 'b'.repeat(64), workerHash = 'c'.repeat(64), stamp = '2026-11-29T12:00:00.000Z';
+let passed = 0;
+async function check(name, fn) {const w = await productWorld(); try {await fn(w); passed++; console.log('PASS', name);} finally {await w.close();}}
+const writes = w => w.calls.filter(call => call.init.method === 'POST' && call.route.startsWith('/executive-decisions'));
+function fixture(w, {worker = false} = {}) {
+  const state = {current: {revision: 'revision-1', state: worker ? 'ISSUED' : 'REPORTED', sourceVersion: 3, decisionNumber: 'EXE-QA-1', assigneeAccountId: 'worker-1', department: 'RND_MARKET_INTELLIGENCE', expiresAt: new Date(Date.now() + 86400000).toISOString(), note: 'Synthetic decision scope', result: worker ? null : {documentId: 'result-1', version: 2, referenceNumber: 'EXE-RESULT-QA', payload: {decisionNo: 'EXE-QA-1', owner: 'Independent worker', evidence: 'Signed synthetic evidence'}, reportedBy: 'worker-1'}}, actions: {report: worker, escalate: true, close: !worker, retract: !worker}, sourceCurrent: true, authorityCurrent: true, expired: false, issued: false, failTransition: false};
+  const source = {referenceNumber: 'EXE-DOC-QA', payload: {decisionNo: 'EXE-QA-1', authority: 'Synthetic independent source', decision: 'Private signed executive decision'}};
+  const detail = () => ({current: state.current, source, sourceCurrent: state.sourceCurrent, authorityCurrent: state.authorityCurrent, expired: state.expired, actions: state.actions, results: [{documentId: 'result-1', referenceNumber: 'EXE-RESULT-QA'}], history: [{...state.current, updatedAt: stamp}]});
+  w.setHandler((route, init, next) => {
+    const method = init.method ?? 'GET', body = init.body ? JSON.parse(init.body) : {};
+    if (method === 'GET') {
+      if (route === '/documents/workspace') return response([{accessBasis: 'PLATFORM_OWNER', organization: {id: 'org-1', displayName: 'Synthetic platform organization'}}]);
+      if (route === '/documents/organizations/org-1/list') return response([{id: 'decision-1', department: 'EXECUTIVE_GOVERNANCE', status: 'SIGNED', version: 3, referenceNumber: 'EXE-DOC-QA', template: {code: 'EXE-DECISION'}}, {id: 'unsigned-1', department: 'EXECUTIVE_GOVERNANCE', status: 'DRAFT', template: {code: 'EXE-DECISION'}}]);
+      if (route === '/documents/organizations/org-1/templates') return response([]);
+      if (route === '/executive-decisions/inbox') return response({items: [{organizationId: 'org-1', documentId: 'decision-1', decisionNumber: 'EXE-QA-1', state: state.current.state}], nextCursor: 'EXECUTIVE_DECISION:v1:org-1:cursor'});
+      if (route.endsWith('/candidates')) return response({items: [{accountId: 'worker-1', name: 'Independent worker', jobTitle: 'Research', bindingHash: workerHash}]});
+      if (route.endsWith('/source')) return response({source, sourceVersion: 3, sourceHash: hash, ownerBinding: ownerHash, current: state.issued ? state.current : null});
+      if (route.endsWith('/documents/decision-1')) return response(detail());
+    }
+    if (route.endsWith('/issue')) {assert.deepEqual(Object.keys(body).sort(), ['assigneeAccountId', 'confirmed', 'department', 'expectedVersion', 'expiresAt', 'note', 'ownerBinding', 'sourceHash', 'workerBinding']); reviewDomain('boundedNote', body.note); reviewDomain('validExpiry', body.expiresAt); assert.equal(body.sourceHash, hash); assert.equal(body.ownerBinding, ownerHash); assert.equal(body.workerBinding, workerHash); state.issued = true; return response(state.current);}
+    if (route.endsWith('/transitions')) {reviewDomain('boundedNote', body.note); assert.equal(body.expectedRevision, 'revision-1'); if (state.failTransition) {state.current = {...state.current, revision: 'revision-2'}; state.actions = {report: false, escalate: false, close: false, retract: true}; return response({}, 409);} state.current = {...state.current, revision: 'revision-2', state: body.action === 'REPORT' ? 'REPORTED' : body.action === 'CLOSE' ? 'CLOSED' : 'RETRACTED'}; state.actions = {}; return response(state.current);}
+    return next();
+  }); return state;
+}
+async function open(w) {await w.login(); await w.mount('app/executive-decisions.tsx'); await w.until(() => w.has('executive-open-decision-1')); await w.press('executive-open-decision-1'); await w.until(() => w.has('executive-action-note'));}
+await check('issuing pins the independently signed source and actual candidate binding; unsigned sources are excluded', async w => {
+  fixture(w); await w.login(); await w.mount('app/executive-decisions.tsx'); await w.press('executive-tab-ISSUE'); await w.until(() => w.has('executive-organization-org-1')); await w.press('executive-organization-org-1'); await w.until(() => w.has('executive-source-decision-1')); assert.ok(!w.has('executive-source-unsigned-1')); await w.press('executive-source-decision-1'); await w.until(() => w.has('executive-department-RND_MARKET_INTELLIGENCE')); await w.press('executive-department-RND_MARKET_INTELLIGENCE'); await w.until(() => w.has('executive-worker-worker-1')); await w.press('executive-worker-worker-1'); await w.input('executive-expiry', new Date(Date.now() + 86400000).toISOString()); await w.input('executive-note', 'Execute only the signed scoped decision'); await w.toggle('executive-issue-confirm', true); await w.press('executive-issue'); const body = JSON.parse(writes(w).at(-1).init.body); assert.equal(body.expectedVersion, 3); assert.equal(body.assigneeAccountId, 'worker-1'); assert.equal(body.workerBinding, workerHash); assert.equal(body.ownerBinding, ownerHash);
+});
+await check('assigned worker may report only an eligible signed follow-up and cannot close the owner decision', async w => {
+  fixture(w, {worker: true}); await open(w); assert.ok(w.has('executive-action-REPORT')); assert.ok(!w.has('executive-action-CLOSE')); assert.ok(!w.has('executive-action-RETRACT')); await w.press('executive-action-REPORT'); await w.input('executive-action-note', 'The signed follow-up contains my actual result'); await w.toggle('executive-action-confirm', true); assert.equal(w.find('executive-action-save', 'Pressable').props.disabled, true); await w.press('executive-result-result-1'); await w.toggle('executive-action-confirm', true); await w.press('executive-action-save'); assert.deepEqual(JSON.parse(writes(w).at(-1).init.body), {action: 'REPORT', expectedRevision: 'revision-1', note: 'The signed follow-up contains my actual result', resultDocumentId: 'result-1', confirmed: true});
+});
+await check('owner closure uses the current independent result and never includes a forged report document', async w => {
+  fixture(w); await open(w); assert.ok(!w.has('executive-action-REPORT')); assert.ok(w.text().includes('Signed synthetic evidence')); await w.press('executive-action-CLOSE'); await w.input('executive-action-note', 'Reviewed the independent signed result'); await w.toggle('executive-action-confirm', true); await w.press('executive-action-save'); const body = JSON.parse(writes(w).at(-1).init.body); assert.equal(body.action, 'CLOSE'); assert.equal(body.expectedRevision, 'revision-1'); assert.ok(!Object.hasOwn(body, 'resultDocumentId'));
+});
+await check('changed or expired authority exposes only the server-authorized retraction, not local closure', async w => {
+  const state = fixture(w); state.sourceCurrent = false; state.authorityCurrent = false; state.expired = true; state.actions = {report: false, escalate: false, close: false, retract: true}; await open(w); assert.ok(w.has('executive-restricted')); assert.ok(!w.has('executive-action-CLOSE')); assert.ok(!w.has('executive-action-REPORT')); assert.ok(!w.has('executive-action-ESCALATE')); assert.ok(w.has('executive-action-RETRACT')); assert.equal(writes(w).length, 0);
+});
+await check('concurrent transition conflict rereads the decision and clears the obsolete action confirmation', async w => {
+  const state = fixture(w); state.failTransition = true; await open(w); await w.press('executive-action-CLOSE'); await w.input('executive-action-note', 'Attempt the current closure'); await w.toggle('executive-action-confirm', true); await w.press('executive-action-save'); await w.until(() => !w.has('executive-action-CLOSE')); assert.equal(w.find('executive-action-save', 'Pressable').props.disabled, true); assert.equal(writes(w).length, 1);
+});
+await check('inbox pagination retains the service cursor and logout blocks a late private detail', async w => {
+  fixture(w); await w.login(); await w.mount('app/executive-decisions.tsx'); await w.until(() => w.has('executive-next')); await w.press('executive-next'); await w.until(() => w.calls.some(call => call.query === '?cursor=EXECUTIVE_DECISION%3Av1%3Aorg-1%3Acursor')); const gate = deferred(); w.setHandler((route, init, next) => route.endsWith('/documents/decision-1') ? gate.promise : next()); await w.press('executive-open-decision-1'); await act(async () => w.load('src/session.ts').clearSession()); gate.resolve(response({current: {revision: 'late', decisionNumber: 'PRIVATE LATE DECISION'}, source: {payload: {decision: 'PRIVATE LATE DECISION'}}})); await w.settle(); assert.ok(!w.text().includes('PRIVATE LATE DECISION'));
+});
+console.log(`Native executive decisions: ${passed}/${passed} PASS (actual bounded-note/expiry validators, React native trees and controlled transport; no signature or operational acceptance fabricated).`);

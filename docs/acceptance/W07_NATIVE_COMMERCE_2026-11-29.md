@@ -20,7 +20,7 @@ Loyalty reservations bind the current held-point and cash quote with one request
 
 ## Executed verification
 
-**16/16 native React + isolated HTTP scenarios passed**, together with mobile TypeScript. Coverage includes:
+**20/20 native React + isolated HTTP scenarios passed**, together with mobile TypeScript. Coverage includes:
 
 1. Guest/public versus private access.
 2. Mixed four-source cart and exact rental/catalog shape.
@@ -34,6 +34,9 @@ Loyalty reservations bind the current held-point and cash quote with one request
 10. Loyalty cash/points quote and no premature completion.
 11. Private state removal after session replacement.
 12. Arabic/English product labels.
+13. Correcting a definitively rejected cart while retaining the same identity after an unknown response.
+14. Removing receipt/return controls once the source quantity is exhausted.
+15. Repeated read-only report filtering without locking the form as a financial write.
 
 Commands:
 

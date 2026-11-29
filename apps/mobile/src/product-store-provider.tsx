@@ -4,7 +4,7 @@ import {useProduct} from './product-context';
 import {useProductResource} from './product-hooks';
 import {date, integer, money, moneyInput, object, Row, rows, text} from './product-model';
 import {Facts, State} from './product-record-ui';
-import {Button, Card, Choices, Field, Paragraph, Resource} from './product-ui';
+import {Button, Card, Choices, Field, Notice, Paragraph, Resource} from './product-ui';
 import {storeApi} from './product-store-client';
 import {isoDay, WorkflowField, WorkflowForm} from './product-workflow-form';
 import {saudiDateTime} from './product-store-contract';
@@ -67,6 +67,7 @@ function ProviderStorefront() {
 }
 function ProviderReport() {
   const {t, locale} = useProduct(), [from, setFrom] = useState(''), [to, setTo] = useState(''), [range, setRange] = useState({from: '', to: ''});
+  const [error, setError] = useState('');
   const data = useProductResource(signal => storeApi.orderReport(range.from, range.to, signal), [range.from, range.to]);
-  return <><Field testID="provider-report-from" label={t('من YYYY-MM-DD', 'From YYYY-MM-DD')} value={from} onChange={setFrom}/><Field testID="provider-report-to" label={t('إلى YYYY-MM-DD', 'To YYYY-MM-DD')} value={to} onChange={setTo}/><WorkflowForm testID="provider-report-filter" label={t('عرض التقرير', 'Show report')} build={() => ({from: from ? isoDay(from) : '', to: to ? isoDay(to) : ''})} submit={async body => {setRange({from: text(body.from, ''), to: text(body.to, '')}); return true;}} reload={() => void data.refresh()}/><Resource {...data} retry={() => void data.refresh()}>{rows(data.data).map(row => <Card key={text(row.id)}><Facts items={[[t('الطلب', 'Order'), row.id], [t('التاريخ', 'Date'), date(row.createdAt, locale)], [t('إجمالي المركز', 'Center total'), money(row.totalMinor, row.currency, locale)]]}/><State value={row.status}/></Card>)}</Resource></>;
+  return <><Field testID="provider-report-from" label={t('من YYYY-MM-DD', 'From YYYY-MM-DD')} value={from} onChange={setFrom}/><Field testID="provider-report-to" label={t('إلى YYYY-MM-DD', 'To YYYY-MM-DD')} value={to} onChange={setTo}/><Button testID="provider-report-filter" label={t('عرض التقرير', 'Show report')} onPress={() => {try {const next = {from: from ? isoDay(from) : '', to: to ? isoDay(to) : ''}; if (next.from && next.to && next.from > next.to) throw new Error(t('تاريخ البداية بعد النهاية.', 'The start date is after the end date.')); setError(''); if (next.from === range.from && next.to === range.to) void data.refresh(); else setRange(next);} catch (e) {setError(e instanceof Error ? e.message : t('تحقق من المدة.', 'Check the date range.'));}}}/><Notice error={error}/><Resource {...data} retry={() => void data.refresh()}>{rows(data.data).map(row => <Card key={text(row.id)}><Facts items={[[t('الطلب', 'Order'), row.id], [t('التاريخ', 'Date'), date(row.createdAt, locale)], [t('إجمالي المركز', 'Center total'), money(row.totalMinor, row.currency, locale)]]}/><State value={row.status}/></Card>)}</Resource></>;
 }

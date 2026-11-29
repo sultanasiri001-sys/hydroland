@@ -72,6 +72,28 @@ await check('source actions reject foreign endpoints and review-required sources
   assert.deepEqual(clone(sourceActions({...line, actions: {...line.actions, checkout: 'https://foreign.invalid/pay', quote: '/store/orders/another/quote'}})), {refresh: '/store/orders/original-a/refresh'});
   assert.deepEqual(clone(sourceActions({...line, sourceReviewRequired: true})), {});
 });
+await check('a definite rejected cart can be corrected without replaying an unknown order', async w => {
+  const writes = [];
+  await start(w, (route, init, next) => {
+    if (route === '/store/unified-orders' && init.method === 'POST') {writes.push(JSON.parse(init.body)); return response({message: 'Price changed; no order was created'}, 409);}
+    return next();
+  });
+  await w.press('store-add-goods-a'); await w.press('store-tab-CART'); await w.toggle('store-cart-confirm', true); await w.press('store-cart-submit');
+  await w.until(() => writes.length === 1 && !w.find('store-remove-GOODS:goods-a', 'Pressable').props.disabled);
+  await w.press('store-remove-GOODS:goods-a'); await w.press('store-tab-CATALOG'); await w.until(() => w.has('store-add-goods-a'));
+  await w.input('store-quantity-goods-a', '2'); await w.press('store-add-goods-a'); await w.press('store-tab-CART'); await w.toggle('store-cart-confirm', true); await w.press('store-cart-submit'); await w.until(() => writes.length === 2);
+  assert.notEqual(writes[0].requestId, writes[1].requestId); assert.equal(writes[1].items[0].quantity, 2);
+});
+await check('a rejection after an unknown response keeps the original cart recovery identity', async w => {
+  const writes = [];
+  await start(w, (route, init, next) => {
+    if (route === '/store/unified-orders' && init.method === 'POST') {writes.push(JSON.parse(init.body)); return response({message: 'Synthetic uncertain or conflicted result'}, writes.length === 1 ? 500 : 409);}
+    return next();
+  });
+  await w.press('store-add-goods-a'); await w.press('store-tab-CART'); await w.toggle('store-cart-confirm', true); await w.press('store-cart-submit'); await w.until(() => writes.length === 1 && !w.find('store-cart-submit', 'Pressable').props.disabled);
+  await w.press('store-cart-submit'); await w.until(() => writes.length === 2); await w.settle();
+  assert.deepEqual(writes[0], writes[1]); assert.equal(w.find('store-remove-GOODS:goods-a', 'Pressable').props.disabled, true);
+});
 await check('mismatched original quote cannot be accepted or paid in the actual native screen', async w => {
   const {order, quote} = source(w); quote.snapshot.customerAccountId = 'another-customer';
   await start(w, (route, init, next) => route === '/store/unified-orders' ? response([order]) : route === '/store/unified-orders/unified-a' ? response(order) : route.endsWith('/quote') ? response(quote) : next());
@@ -124,6 +146,23 @@ await check('rental extension sends canonical Saudi deadline without granting ap
   await start(w, (route, init, next) => route === '/trips/equipment-rentals/mine' ? response([row]) : route === '/trips/equipment-rentals/rental-a/mine' ? response(row) : route.endsWith('/extension-request') ? (saved = JSON.parse(init.body), response({status: 'PENDING'})) : next());
   await w.press('store-tab-RENTALS'); await w.until(() => w.has('rental-open-rental-a')); await w.press('rental-open-rental-a'); await w.until(() => w.has('rental-extension-submit')); await w.input('rental-extension-until', '2030-04-04T18:00'); await w.toggle('rental-extension-confirm', true); await w.press('rental-extension-submit'); await w.until(() => saved);
   assert.deepEqual(saved, {requestedUntil: '2030-04-04T15:00:00.000Z'}); assert.equal(w.has('rental-handover-submit'), false); assert.equal(w.calls.some(c => c.route.startsWith('/trips/admin/')), false);
+});
+await check('completed goods quantities cannot show another receipt or return action', async w => {
+  const {order, quote} = source(w), item = {id: 'goods-item-a', quantity: 1, product, deliveries: [{id: 'delivered-a', quantity: 1, receivedAt: '2026-11-28T09:00:00.000Z', returns: [{quantity: 1}]}]};
+  await start(w, (route, init, next) => route === '/store/unified-orders' ? response([order]) : route === '/store/unified-orders/unified-a' ? response(order) : route.endsWith('/quote') ? response(quote) : route === '/store/orders/mine' ? response([{id: 'original-a', items: [item]}]) : next());
+  await openOrder(w); await w.until(() => w.text().includes('اكتمل توثيق استلام الكمية'));
+  assert.equal(w.has('store-receive-goods-item-a-submit'), false); assert.equal(w.has('store-return-delivered-a-submit'), false);
+  assert.equal(w.calls.some(c => c.route.startsWith('/store/') && c.init.method === 'POST'), false);
+});
+await check('provider report filters are repeatable reads and invalid ranges never reach the server', async w => {
+  const reports = [];
+  await start(w, (route, init, next) => {if (route.startsWith('/store/provider/reports/orders')) {reports.push(route); assert.equal(init.method, undefined); return response([]);} return next();}, 'DIVE_CENTER');
+  await w.press('store-tab-PROVIDER'); await w.press('provider-tab-REPORTS'); await w.until(() => reports.length === 1);
+  await w.input('provider-report-from', '2026-11-01'); await w.input('provider-report-to', '2026-11-10'); await w.press('provider-report-filter'); await w.until(() => reports.length === 2);
+  await w.input('provider-report-to', '2026-11-20'); await w.press('provider-report-filter'); await w.until(() => reports.length === 3);
+  const queries = w.calls.filter(call => call.route === '/store/provider/reports/orders').map(call => call.query);
+  assert.equal(queries[1], '?from=2026-11-01&to=2026-11-10'); assert.equal(queries[2], '?from=2026-11-01&to=2026-11-20');
+  await w.input('provider-report-from', '2026-11-30'); await w.press('provider-report-filter'); await w.settle(); assert.equal(reports.length, 3);
 });
 await check('repair document rejects non-PDF bytes and deletes its private picker copy', async w => {
   const path = 'file:///private-cache/repair.pdf'; w.files.set(path, new TextEncoder().encode('NOT A PDF'));

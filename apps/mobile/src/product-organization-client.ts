@@ -7,6 +7,8 @@ export function createOrganizationClient(request: Request = authorizedFetch) {
   const org = (organizationId: string) => '/organizations/' + id(organizationId);
   return {
     mine: (signal?: AbortSignal) => get<Row[]>('/organizations/mine', signal),
+    reviewQueue: (signal?: AbortSignal) => get<Row[]>('/organizations', signal),
+    review: (organizationId: string, body: {outcome: string; reason: string}) => send(org(organizationId) + '/decision', body),
     create: (body: Row) => send('/organizations', body),
     update: (organizationId: string, body: Row) => send(org(organizationId), body, 'PATCH'),
     members: (organizationId: string, signal?: AbortSignal) => get<Row[]>(org(organizationId) + '/members', signal),

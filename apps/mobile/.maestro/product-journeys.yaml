@@ -1,5 +1,5 @@
 appId: com.hydroland.acceptance
-name: Native product journeys and professional records in Arabic and English using isolated synthetic HTTP
+name: Native customer, operator, organization, commerce and messaging journeys in Arabic and English using isolated synthetic HTTP
 ---
 - launchApp:
     clearState: true
@@ -338,6 +338,301 @@ name: Native product journeys and professional records in Arabic and English usi
     visible:
       id: home-account
     timeout: 20000
+# Expanded source flows use isolated GET fixtures; no operational approval or financial POST.
+- scrollUntilVisible:
+    element:
+      id: nav-store
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-store
+- extendedWaitUntil:
+    visible:
+      id: store-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: store-add-native-goods
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-store
+- tapOn:
+    id: store-add-native-goods
+- scrollUntilVisible:
+    element:
+      id: store-tab-CART
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: store-tab-CART
+- scrollUntilVisible:
+    element:
+      id: store-cart-confirm
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-store-cart
+- scrollUntilVisible:
+    element:
+      id: store-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: store-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-community
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-community
+- extendedWaitUntil:
+    visible:
+      id: community-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: post-report-native-post
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-community
+- scrollUntilVisible:
+    element:
+      id: community-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: community-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-messages
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-messages
+- extendedWaitUntil:
+    visible:
+      id: messages-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: conversation-open-native-conversation
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: conversation-open-native-conversation
+- scrollUntilVisible:
+    element:
+      id: message-body-native-message
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-messages
+- scrollUntilVisible:
+    element:
+      id: voice-policy-blocked
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-voice-policy
+- scrollUntilVisible:
+    element:
+      id: messages-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: messages-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-organization
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-organization
+- extendedWaitUntil:
+    visible:
+      id: organization-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: organization-native-organization
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-organization
+- scrollUntilVisible:
+    element:
+      id: organization-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: organization-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-documents
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-documents
+- extendedWaitUntil:
+    visible:
+      id: documents-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: document-organization-native-document-org
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: document-organization-native-document-org
+- scrollUntilVisible:
+    element:
+      id: document-open-native-document
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-documents
+- scrollUntilVisible:
+    element:
+      id: documents-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: documents-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center
+- extendedWaitUntil:
+    visible:
+      id: center-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-overview-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-center
+- scrollUntilVisible:
+    element:
+      id: center-participation
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-participation
+- extendedWaitUntil:
+    visible:
+      id: participation-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: participation-workspace-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-participation
+- scrollUntilVisible:
+    element:
+      id: participation-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: participation-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-training
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center-training
+- extendedWaitUntil:
+    visible:
+      id: center-training-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-enrollment-native-center-enrollment
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-center-training
+- scrollUntilVisible:
+    element:
+      id: center-training-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-training-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-finance
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center-finance
+- extendedWaitUntil:
+    visible:
+      id: center-finance-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-shift-entry-amount
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-workspace-tab-SHIFT
+    direction: UP
+    timeout: 20000
+- takeScreenshot: product-ar-center-finance
+- scrollUntilVisible:
+    element:
+      id: finance-operations-open
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: finance-operations-open
+- scrollUntilVisible:
+    element:
+      id: finance-refund-source
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-ar-finance-operations
+- scrollUntilVisible:
+    element:
+      id: center-finance-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-finance-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
 - tapOn:
     id: change-language
 - scrollUntilVisible:
@@ -575,6 +870,301 @@ name: Native product journeys and professional records in Arabic and English usi
     timeout: 20000
 - tapOn:
     id: notifications-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+# Expanded source flows use isolated GET fixtures; no operational approval or financial POST.
+- scrollUntilVisible:
+    element:
+      id: nav-store
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-store
+- extendedWaitUntil:
+    visible:
+      id: store-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: store-add-native-goods
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-store
+- tapOn:
+    id: store-add-native-goods
+- scrollUntilVisible:
+    element:
+      id: store-tab-CART
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: store-tab-CART
+- scrollUntilVisible:
+    element:
+      id: store-cart-confirm
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-store-cart
+- scrollUntilVisible:
+    element:
+      id: store-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: store-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-community
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-community
+- extendedWaitUntil:
+    visible:
+      id: community-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: post-report-native-post
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-community
+- scrollUntilVisible:
+    element:
+      id: community-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: community-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-messages
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-messages
+- extendedWaitUntil:
+    visible:
+      id: messages-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: conversation-open-native-conversation
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: conversation-open-native-conversation
+- scrollUntilVisible:
+    element:
+      id: message-body-native-message
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-messages
+- scrollUntilVisible:
+    element:
+      id: voice-policy-blocked
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-voice-policy
+- scrollUntilVisible:
+    element:
+      id: messages-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: messages-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-organization
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-organization
+- extendedWaitUntil:
+    visible:
+      id: organization-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: organization-native-organization
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-organization
+- scrollUntilVisible:
+    element:
+      id: organization-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: organization-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-documents
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-documents
+- extendedWaitUntil:
+    visible:
+      id: documents-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: document-organization-native-document-org
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: document-organization-native-document-org
+- scrollUntilVisible:
+    element:
+      id: document-open-native-document
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-documents
+- scrollUntilVisible:
+    element:
+      id: documents-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: documents-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center
+- extendedWaitUntil:
+    visible:
+      id: center-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-overview-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-center
+- scrollUntilVisible:
+    element:
+      id: center-participation
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-participation
+- extendedWaitUntil:
+    visible:
+      id: participation-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: participation-workspace-loaded
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-participation
+- scrollUntilVisible:
+    element:
+      id: participation-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: participation-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-training
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center-training
+- extendedWaitUntil:
+    visible:
+      id: center-training-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: center-enrollment-native-center-enrollment
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-center-training
+- scrollUntilVisible:
+    element:
+      id: center-training-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-training-screen-back
+- extendedWaitUntil:
+    visible:
+      id: home-account
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: nav-center-finance
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: nav-center-finance
+- extendedWaitUntil:
+    visible:
+      id: center-finance-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-shift-entry-amount
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: finance-workspace-tab-SHIFT
+    direction: UP
+    timeout: 20000
+- takeScreenshot: product-en-center-finance
+- scrollUntilVisible:
+    element:
+      id: finance-operations-open
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: finance-operations-open
+- scrollUntilVisible:
+    element:
+      id: finance-refund-source
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: product-en-finance-operations
+- scrollUntilVisible:
+    element:
+      id: center-finance-screen-back
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: center-finance-screen-back
 - extendedWaitUntil:
     visible:
       id: home-account

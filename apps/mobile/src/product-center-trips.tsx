@@ -19,7 +19,7 @@ export function CenterTrips() {
     </> : <><TripEditor refresh={refresh}/>{rows(data.data?.trips).map(row => <Card key={text(row.id)} testID={'center-trip-' + text(row.id)} title={text(row.title)}><State value={row.status}/><Paragraph>{date(row.startsAt, locale)}</Paragraph><Button testID={'center-trip-open-' + text(row.id)} label={t('إدارة الرحلة', 'Manage trip')} onPress={() => setSelected(text(row.id))}/></Card>)}</>}
   </Resource></>;
 }
-function TripEditor({row, refresh}: {row?: Row; refresh: () => void}) {
+export function TripEditor({row, refresh, save}: {row?: Row; refresh: () => void; save?: (body: Row) => Promise<unknown>}) {
   const {t} = useProduct(), [open, setOpen] = useState(false), command = useCenterCommand(refresh), [requestId] = useState(() => Crypto.randomUUID());
   const [draft, setDraft] = useState<Record<string, string>>(() => ({title: text(row?.title, ''), type: text(row?.type, ''), startsAt: text(row?.startsAt, ''), endsAt: text(row?.endsAt, ''), capacity: text(row?.capacity, ''), price: typeof object(row?.price).pricePerSeatMinor === 'number' ? String(Number(object(row?.price).pricePerSeatMinor) / 100) : '', locationName: text(object(row?.location).locationName, ''), latitude: text(object(row?.location).latitude, ''), longitude: text(object(row?.location).longitude, '')}));
   const [confirmed, setConfirmed] = useState(false), fields = [['title', 'عنوان الرحلة', 'Trip title'], ['startsAt', 'البداية مع المنطقة الزمنية', 'Start including time zone'], ['endsAt', 'النهاية مع المنطقة الزمنية', 'End including time zone'], ['capacity', 'السعة', 'Capacity'], ['price', 'سعر المقعد بالريال', 'Seat price in SAR'], ['locationName', 'اسم الموقع', 'Location name'], ['latitude', 'خط العرض', 'Latitude'], ['longitude', 'خط الطول', 'Longitude']];
@@ -30,7 +30,8 @@ function TripEditor({row, refresh}: {row?: Row; refresh: () => void}) {
     <Button testID="center-trip-draft-save" label={t('حفظ مسودة الرحلة', 'Save trip draft')} disabled={command.disabled || !confirmed || Object.values(draft).some(value => !value.trim())} onPress={() => void command.run(() => {
       const latitude = coordinate(draft.latitude!, 90), longitude = coordinate(draft.longitude!, 180), startsAt = instant(draft.startsAt!), endsAt = instant(draft.endsAt!);
       if (Date.parse(startsAt) <= Date.now() || Date.parse(endsAt) <= Date.parse(startsAt)) throw new Error('راجع تاريخ بداية الرحلة ونهايتها. / Review the trip start and end times.');
-      return centerOperationsApi.saveTrip({title: draft.title!.trim(), type: draft.type, startsAt, endsAt, capacity: integer(draft.capacity!, 1, 2147483647), pricePerSeatMinor: moneyInput(draft.price!), locationName: draft.locationName!.trim(), latitude, longitude, ...(row ? {expectedUpdatedAt: row.updatedAt} : {requestId})}, row ? text(row.id) : undefined);
+      const body = {title: draft.title!.trim(), type: draft.type, startsAt, endsAt, capacity: integer(draft.capacity!, 1, 2147483647), pricePerSeatMinor: moneyInput(draft.price!), locationName: draft.locationName!.trim(), latitude, longitude, ...(row ? {expectedUpdatedAt: row.updatedAt} : {requestId})};
+      return save ? save(body) : centerOperationsApi.saveTrip(body, row ? text(row.id) : undefined);
     })}/>
   </> : null}</Card>;
 }
@@ -48,9 +49,9 @@ function TripLifecycle({tripId, refresh}: {tripId: string; refresh: () => void})
   const data = useProductResource(signal => centerOperationsApi.lifecycle(tripId, signal), [tripId]);
   return <Resource {...data} retry={() => void data.refresh()}>{data.data ? <LifecycleForm key={text(data.data.stateToken)} row={data.data} refresh={refresh}/> : null}</Resource>;
 }
-function LifecycleForm({row, refresh}: {row: Row; refresh: () => void}) {
+export function LifecycleForm({row, refresh, save}: {row: Row; refresh: () => void; save?: (body: Row) => Promise<unknown>}) {
   const {t, locale} = useProduct(), command = useCenterCommand(refresh), [action, setAction] = useState(''), [reason, setReason] = useState(''), [confirmed, setConfirmed] = useState(false), [financial, setFinancial] = useState(false), [attended, setAttended] = useState<string[]>([]), [draft, setDraft] = useState<Record<string, string>>({}), [requestId] = useState(() => Crypto.randomUUID()), trip = object(row.trip);
-  const labels = [['REOPEN', 'إعادة فتح الحجز', 'Reopen bookings'], ['CLOSE', 'إغلاق الحجز', 'Close bookings'], ['CANCEL', 'إلغاء الرحلة', 'Cancel trip'], ['COMPLETE', 'تسجيل إتمام الرحلة', 'Record trip completion']];
+  const labels = [['PUBLISH', 'فتح الحجز', 'Open bookings'], ['REOPEN', 'إعادة فتح الحجز', 'Reopen bookings'], ['CLOSE', 'إغلاق الحجز', 'Close bookings'], ['CANCEL', 'إلغاء الرحلة', 'Cancel trip'], ['COMPLETE', 'تسجيل إتمام الرحلة', 'Record trip completion']];
   const options = labels.filter(([key]) => Array.isArray(row.actions) && row.actions.includes(key)).map(([value, ar, en]) => ({value: value!, label: t(ar!, en!)}));
   return <Card testID="center-trip-lifecycle" title={t('حالة التشغيل والإتمام', 'Operations and completion')}><State value={object(row.clearance).status}/><Facts items={[[t('الحجوزات المعلقة', 'Pending bookings'), object(row.bookings).pending], [t('المقاعد المؤكدة', 'Confirmed seats'), object(row.bookings).confirmedSeats]]}/>
     {rows(row.financial).map((record, i) => <Paragraph key={i}>{text(record.status)} · {money(record.amountMinor, record.currency, locale)}</Paragraph>)}
@@ -64,7 +65,7 @@ function LifecycleForm({row, refresh}: {row: Row; refresh: () => void}) {
       <Button testID="center-trip-action-save" label={t('تسجيل إجراء الرحلة', 'Record trip action')} disabled={command.disabled || !action || !confirmed || reason.trim().length < 10 || ['CANCEL', 'COMPLETE'].includes(action) && !financial || action === 'COMPLETE' && !attended.length} onPress={() => void command.run(() => {
         const body: Row = {action, requestId, expectedUpdatedAt: trip.updatedAt, expectedState: row.stateToken, reason: reason.trim(), ...(['CANCEL', 'COMPLETE'].includes(action) ? {financialAcknowledged: financial} : {})};
         if (action === 'COMPLETE') {const depth = Number(draft.maxDepthM); if (!draft.siteName?.trim() || !Number.isFinite(depth) || depth <= 0 || depth > 150) throw new Error('راجع موقع الغوص وعمقه. / Review the dive site and depth.'); Object.assign(body, {...draft, siteName: draft.siteName.trim(), maxDepthM: depth, durationMin: integer(draft.durationMin ?? '', 1, 600), attendedParticipantIds: attended});}
-        return centerOperationsApi.tripAction(text(trip.id), body);
+        return save ? save(body) : centerOperationsApi.tripAction(text(trip.id), body);
       })}/>
     </> : <Paragraph muted>{t('لا توجد إجراءات دورة حياة متاحة حاليًا.', 'No lifecycle actions are currently available.')}</Paragraph>}
   </Card>;

@@ -2,10 +2,11 @@
 import http from 'node:http';
 import {randomUUID, createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {createExpandedNativeFixture} from './product-expanded-fixture.mjs';
 
 export const NATIVE_FIXTURE_EMAIL = 'qa-mobile@example.test';
 export const NATIVE_FIXTURE_PASSWORD = 'NativeFixtureOnly!123';
-export function createNativeProductFixture() {
+export function createNativeProductFixture({extendedRoles = false} = {}) {
   const accountId = '10000000-0000-4000-8000-000000000001';
   const stamp = '2026-11-27T12:00:00.000Z';
   const profile = {id: accountId, email: NATIVE_FIXTURE_EMAIL, status: 'ACTIVE', roleAssignments: [{id: 'native-diver-role', role: 'DIVER', status: 'ACTIVE', updatedAt: stamp}], person: {firstName: 'بيانات قبول صناعية', lastName: 'QA', phone: null, professional: {headline: 'QA · ملف مهني اصطناعي', qualificationCredentialId: 'native-credential', nationalLicenseCredentialId: null, eligibilityEvidenceReference: 'QA-ONLY · not an operational approval'}}};
@@ -20,6 +21,10 @@ export function createNativeProductFixture() {
   const credentials = [{id: 'native-credential', issuer: 'QA', title: 'QA · مؤهل اصطناعي غير متحقق', credentialNumber: 'QA-ONLY', issuedAt: stamp, expiresAt: null, verificationStatus: 'UNVERIFIED', documents: []}];
   const diveLogs = [{id: 'native-dive', accountId, siteName: 'QA · موقع غوص اصطناعي', diveDate: stamp, maxDepthM: 12, durationMin: 35, status: 'DRAFT', notes: 'QA fixture only · لا واقعة غوص حقيقية', sourceTrip: null, sourceParticipant: null, verifiedAt: null}];
   const payments = [{id: 'native-payment', bookingId: 'native-booking', accountId, amountMinor: 15000, refundedAmountMinor: 0, currency: 'SAR', status: 'CREATED', createdAt: stamp, provider: 'PENDING_PROVIDER', invoice: null}];
+  const expanded = extendedRoles ? createExpandedNativeFixture({accountId, issuer, stamp, trip}) : {publicViews: {}, privateViews: {}};
+  // Only the isolated virtual-device server receives these synthetic roles.
+  // Existing React tests retain their minimal DIVER baseline by default.
+  if (extendedRoles) for (const role of ['DIVE_CENTER', 'INSTRUCTOR', 'ORGANIZATION']) profile.roleAssignments.push({id: 'native-role-' + role, role, status: 'ACTIVE', updatedAt: stamp});
   const calls = [], sessions = new Map();
   function tokens() {const sessionId = randomUUID(); const accessToken = ['qa', Buffer.from(JSON.stringify({sub: accountId, sid: sessionId, exp: Math.floor(Date.now() / 1000) + 3600})).toString('base64url'), 'synthetic-no-signature'].join('.'); const refreshToken = 'qa-refresh-' + randomUUID(); sessions.set(accessToken, refreshToken); return {accessToken, refreshToken};}
   const response = (res, status, body) => {res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Hydroland-Test-Fixture': 'SYNTHETIC_NATIVE_UI_ONLY'}); res.end(JSON.stringify(body));};
@@ -37,9 +42,11 @@ export function createNativeProductFixture() {
     if (req.method === 'POST' && route === '/auth/logout') {for (const [access, refresh] of sessions) if (refresh === body.refreshToken) sessions.delete(access); return response(res, 200, {revoked: true});}
     if (req.method === 'GET' && route === '/trips') return response(res, 200, [trip]);
     if (req.method === 'GET' && route === '/store/courses') return response(res, 200, [course]);
+    if (req.method === 'GET' && Object.hasOwn(expanded.publicViews, route)) return response(res, 200, expanded.publicViews[route]);
     const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
     if (!sessions.has(token)) return response(res, 401, {message: 'Fixture session required.'});
     const views = {
+      ...expanded.privateViews,
       '/me': profile, '/credentials': credentials, '/credentials/verification-organizations': [], '/dive-logs': diveLogs,
       '/me/diver-profile': {profile: null, equipment: []}, '/auth/mfa/status': {enabled: false, recoveryCodesRemaining: 0},
       '/me/data-requests': {items: [], more: false}, '/me/data-requests/centers': [], '/activation-requests/mine': [],
@@ -57,7 +64,7 @@ export function createNativeProductFixture() {
 }
 export async function startNativeProductFixture(port = 3001) {
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Use an unprivileged local port.');
-  const fixture = createNativeProductFixture(), server = http.createServer((req, res) => {void fixture.handler(req, res).catch(() => {res.writeHead(500); res.end();});});
+  const fixture = createNativeProductFixture({extendedRoles: true}), server = http.createServer((req, res) => {void fixture.handler(req, res).catch(() => {res.writeHead(500); res.end();});});
   await new Promise((resolve, reject) => {server.once('error', reject); server.listen(port, '127.0.0.1', resolve);});
   return {server, ...fixture};
 }

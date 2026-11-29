@@ -11,16 +11,18 @@ import {CenterBookings, CenterCustomers} from './product-center-bookings';
 import {CenterTeam} from './product-center-team';
 import {CenterSafety} from './product-center-safety';
 import {CenterCrew} from './product-center-crew';
+import {AdminOperations} from './product-center-admin';
+import {SafetyReviewSelector} from './product-center-safety-review';
 
 export default function CenterOperations() {
   const {profile, authKey, t} = useProduct();
   return <Screen testID="center-screen" title={t('تشغيل المركز والرحلة', 'Center and trip operations')}>{profile ? <CenterWorkspace key={authKey}/> : <SignIn returnTo="/center"/>}</Screen>;
 }
 function CenterWorkspace() {
-  const {profile, t} = useProduct(), manager = roles(profile).includes('DIVE_CENTER'), [view, setView] = useState(manager ? 'OVERVIEW' : 'CREW');
-  const options = [...(manager ? [['OVERVIEW', 'ملخص المركز', 'Center overview'], ['TRIPS', 'الرحلات', 'Trips'], ['BOOKINGS', 'الحجوزات', 'Bookings'], ['CUSTOMERS', 'العملاء', 'Customers'], ['TEAM', 'الفريق والاتفاقات', 'Team and agreements'], ['SAFETY', 'السلامة', 'Safety']] : []), ['CREW', 'تكليفات الطاقم', 'Crew assignments']].map(([value, ar, en]) => ({value: value!, label: t(ar!, en!)}));
+  const {profile, t} = useProduct(), available = roles(profile), manager = available.includes('DIVE_CENTER'), admin = available.includes('ADMIN'), reviewer = available.includes('REVIEWER'), [view, setView] = useState(manager ? 'OVERVIEW' : admin ? 'ADMIN' : reviewer ? 'REVIEW' : 'CREW');
+  const options = [...(manager ? [['OVERVIEW', 'ملخص المركز', 'Center overview'], ['TRIPS', 'الرحلات', 'Trips'], ['BOOKINGS', 'الحجوزات', 'Bookings'], ['CUSTOMERS', 'العملاء', 'Customers'], ['TEAM', 'الفريق والاتفاقات', 'Team and agreements'], ['SAFETY', 'السلامة', 'Safety']] : []), ...(admin ? [['ADMIN', 'إدارة التشغيل المركزية', 'Central operations administration']] : []), ...(reviewer ? [['REVIEW', 'مراجعة السلامة', 'Safety review']] : []), ['CREW', 'تكليفات الطاقم', 'Crew assignments']].map(([value, ar, en]) => ({value: value!, label: t(ar!, en!)}));
   return <><Button testID="center-participation" kind="quiet" label={t('أهلية المشاركة والموافقة', 'Participation eligibility and consent')} onPress={() => router.push('/participation')}/><Choices testID="center-view" label={t('مساحة العمل', 'Workspace')} value={view} options={options} onChange={setView}/>
-    {manager && view === 'OVERVIEW' ? <CenterOverview/> : manager && view === 'TRIPS' ? <CenterTrips/> : manager && view === 'BOOKINGS' ? <CenterBookings/> : manager && view === 'CUSTOMERS' ? <CenterCustomers/> : manager && view === 'TEAM' ? <CenterTeam/> : manager && view === 'SAFETY' ? <CenterSafety/> : <CenterCrew/>}
+    {admin && view === 'ADMIN' ? <AdminOperations/> : reviewer && view === 'REVIEW' ? <SafetyReviewSelector/> : manager && view === 'OVERVIEW' ? <CenterOverview/> : manager && view === 'TRIPS' ? <CenterTrips/> : manager && view === 'BOOKINGS' ? <CenterBookings/> : manager && view === 'CUSTOMERS' ? <CenterCustomers/> : manager && view === 'TEAM' ? <CenterTeam/> : manager && view === 'SAFETY' ? <CenterSafety/> : <CenterCrew/>}
   </>;
 }
 function CenterOverview() {
