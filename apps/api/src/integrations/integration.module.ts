@@ -9,6 +9,7 @@ import { AuthEmailOutboxWorker } from '../auth/auth-email-outbox.worker';
 import { AdminModule } from '../admin/admin.module';
 import { AuditModule } from '../audit/audit.module';
 import { IntegrationController } from './integration.controller';
+import { ExternalIntegrationController, ExternalIntegrationRegistry } from './external-integration.controller';
 import { DistressAisReadinessController } from './distress-ais-readiness.controller';
 import { OfficialOnboardingReadinessController } from './official-onboarding-readiness.controller';
 import { IntegrationService } from './integration.service';
@@ -22,8 +23,8 @@ import { SignitEsignService } from './signit-esign.service';
 import { MarineTrafficAisService } from './marinetraffic-ais.service';
 @Module({
   imports:[AdminModule,AuditModule,AuthModule],
-  controllers:[IntegrationController,DistressAisReadinessController,OfficialOnboardingReadinessController,A06ProviderObservationController,CustomerNoticePreferenceController,CustomerChannelReviewController],
-  providers:[RenderProviderObserver,IntegrationService,EmailDeliveryService,UnifonicMessagingService,SignitEsignService,MarineTrafficAisService,AuthEmailOutboxWorker,CustomerNoticeEmailWorker,CustomerChannelWorker,CustomerChannelTransport,CustomerNoticePreferenceService,A06GitHubActionsOidcGuard,A06IndependentObserver],
+  controllers:[ExternalIntegrationController,IntegrationController,DistressAisReadinessController,OfficialOnboardingReadinessController,A06ProviderObservationController,CustomerNoticePreferenceController,CustomerChannelReviewController],
+  providers:[ExternalIntegrationRegistry,RenderProviderObserver,IntegrationService,EmailDeliveryService,UnifonicMessagingService,SignitEsignService,MarineTrafficAisService,AuthEmailOutboxWorker,CustomerNoticeEmailWorker,CustomerChannelWorker,CustomerChannelTransport,CustomerNoticePreferenceService,A06GitHubActionsOidcGuard,A06IndependentObserver],
   exports:[IntegrationService,EmailDeliveryService,UnifonicMessagingService,SignitEsignService,MarineTrafficAisService],
 })
 export class IntegrationModule {}
