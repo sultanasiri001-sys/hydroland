@@ -19,6 +19,15 @@ for (const marker of [
   "action: 'EXTERNAL_INTEGRATION_DRAFT_CREATED'",
   "action: 'EXTERNAL_INTEGRATION_DISABLED'",
   "await this.db.serializable(",
+  "@Post(':id/credential')",
+  "createCipheriv('aes-256-gcm'",
+  "cipher.setAAD(",
+  "HYDROLAND_EXTERNAL_CREDENTIAL_ENCRYPTION_KEY",
+  "throw new ServiceUnavailableException('External credential vault key",
+  "where: { key: SECRET_PREFIX + id }",
+  "deleteMany({ where: { key: SECRET_PREFIX + id } })",
+  "action: 'EXTERNAL_INTEGRATION_CREDENTIAL_ROTATED'",
+  "return { saved: true, credentialConfigured: true, status: 'DRAFT' }",
 ]) assert.ok(api.includes(marker), 'Missing safe registry invariant: ' + marker);
 assert.ok(!/(?:fetch|axios|http\.request|https\.request|got\()\s*\(/.test(api), 'Draft registry must not execute outbound HTTP');
 assert.ok(module.includes('ExternalIntegrationRegistryController'), 'Admin registry must be mounted');
@@ -27,6 +36,9 @@ assert.ok(nav.includes("id==='external-integrations'"), 'Admin route missing');
 assert.ok(web.includes('window.HydrolandExternalIntegrations'), 'UI controller missing');
 assert.ok(web.includes('getAccessToken'), 'UI auth token usage missing');
 assert.ok(web.includes("'/integrations/external'"), 'UI API route missing');
-assert.ok(!/name=["'](?:token|apiKey|secret)["']/.test(web), 'Do not expose secret inputs before a vault flow exists');
+assert.ok(web.includes("field.type = 'password'"), 'Secret form must hide credentials');
+assert.ok(web.includes("JSON.stringify({secret: field.value})"), 'Secret must only go to guarded one-way endpoint');
+assert.ok(!api.includes('cipher.createDecipheriv'), 'Draft admin API must never decrypt or return secrets');
+assert.ok(!api.includes('console.log(body.secret)'), 'Credentials must never be logged');
 assert.ok(index.includes('hydroland-external-integrations.js'), 'UI script not loaded');
 console.log('External integrations registry: guarded draft-only contract checks passed.');
