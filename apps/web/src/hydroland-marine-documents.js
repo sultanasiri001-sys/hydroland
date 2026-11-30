@@ -250,7 +250,7 @@
       <div class="hl-marine-slots">${Object.keys(crewDocNames).map(type=>crewDocumentSlot(asset,member,type)).join('')}</div>
       ${['DRAFT','RETURNED'].includes(member.status)&&asset.status!=='RETIRED'?uiLocale.html`<form class="hl-marine-form" data-crew-submit data-crew-member="${esc(member.id)}" data-crew-revision="${esc(member.revision)}">
         <p class="hl-marine-note">${uiLocale.label('يلزم رفع الرخصة والمؤهلات والعقد قبل الإرسال')}</p>
-        <button type="submit" ${Object.keys(crewDocNames).every(kind=>(member.documents||[]).some(doc=>doc.documentType===kind&&doc.hasFile&&(!doc.expiresAt||Date.parse(doc.expiresAt)>Date.now())))?'':'disabled'}>
+        <button type="submit" ${Object.keys(crewDocNames).every(kind=>{const latest=(member.documents||[]).filter(doc=>doc.documentType===kind).sort((a,b)=>Date.parse(b.createdAt||0)-Date.parse(a.createdAt||0)||String(b.id).localeCompare(String(a.id)))[0];return latest?.status==='PENDING'&&latest.hasFile&&(!latest.expiresAt||Date.parse(latest.expiresAt)>Date.now())})?'':'disabled'}>
           ${uiLocale.label('إرسال الطاقم للمراجعة')}</button>
       </form>`:''}
     </article>`;
