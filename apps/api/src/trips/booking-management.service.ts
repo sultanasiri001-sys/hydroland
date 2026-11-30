@@ -163,6 +163,53 @@ export class BookingManagementService {
     return readOnly;
   }
 
+  /**
+   * Owner records a named occupant against an already-reserved, unfilled seat.
+   * Never purchases a seat, confirms a booking, approves eligibility or records consent.
+   * The customer's original booking remains PENDING until independent gates pass.
+   */
+  async addMarinePassengerToReservedSeat(accountId: string, tripId: string, bookingId: string, input: unknown) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('بيانات الراكب غير صالحة.');
+    const data = input as Record<string, unknown>;
+    if (Object.keys(data).some(k => !['fullName','expectedBookingUpdatedAt'].includes(k))) throw new BadRequestException('حقول الراكب غير صالحة.');
+    const fullName = typeof data.fullName === 'string' ? data.fullName.trim().replace(/\s+/g,' ') : '';
+    if (fullName.length < 3 || fullName.length > 160 || /[<>\u0000-\u001f]/.test(fullName))
+      throw new BadRequestException('اسم الراكب غير صالح.');
+    const expected = typeof data.expectedBookingUpdatedAt === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(data.expectedBookingUpdatedAt)
+      ? new Date(data.expectedBookingUpdatedAt) : new Date(Number.NaN);
+    if (Number.isNaN(expected.getTime())) throw new BadRequestException('حدّث تفاصيل الحجز قبل الإضافة.');
+    return this.db.serializable(async tx => {
+      const scope = await this.scope(tx, accountId, 'marine');
+      const booking = await tx.booking.findFirst({where:{id:bookingId,tripId,...scope},
+        select:{id:true,status:true,seats:true,updatedAt:true,accountId:true,trip:{select:{id:true,organizationId:true,marineAssetId:true,startsAt:true,status:true}}}});
+      if (!booking) throw new NotFoundException('الحجز غير متاح ضمن جهتك البحرية.');
+      if (!booking.trip.marineAssetId || !booking.trip.organizationId)
+        throw new ConflictException('يلزم ربط الرحلة بقارب ومشغل بحري.');
+      const operator = await tx.organization.findFirst({where:{id:booking.trip.organizationId,kind:'MARINE_OPERATOR',ownerId:accountId,status:'ACTIVE'},select:{id:true}});
+      const ownerMember = await tx.organizationMember.findFirst({where:{organizationId:booking.trip.organizationId,accountId,role:'OWNER',status:'ACTIVE'},select:{id:true}});
+      if (!operator || !ownerMember) throw new ForbiddenException('تسجيل ركاب القارب متاح لمالك المشغل البحري فقط.');
+      if (booking.status !== 'PENDING' || booking.trip.startsAt <= new Date() || booking.trip.status !== 'OPEN')
+        throw new ConflictException('تسجيل الأسماء متاح قبل تأكيد الحجز وبدء الرحلة فقط.');
+      if (booking.updatedAt.getTime() !== expected.getTime()) throw stale();
+      const rows = await tx.bookingParticipant.findMany({where:{bookingId},
+        select:{id:true,accountId:true,fullName:true,eligibilityStatus:true,createdAt:true,updatedAt:true},
+        orderBy:[{createdAt:'asc'},{id:'asc'}]});
+      if (rows.length !== booking.seats) throw new ConflictException('عدم تطابق عدد الركاب والمقاعد؛ يلزم مراجعة المركز.');
+      const placeholder = rows.find(p => p.accountId === null && p.eligibilityStatus === 'PENDING' && /^مشارك \d+ - البيانات غير مكتملة$/.test(p.fullName));
+      if (!placeholder) throw new ConflictException('لا يوجد مقعد محجوز فارغ. استخدم حجزًا مستقلًا لإضافة مقعد جديد.');
+      const now = new Date(Math.max(Date.now(),booking.updatedAt.getTime()+1));
+      const changed = await tx.booking.updateMany({where:{id:bookingId,status:'PENDING',updatedAt:expected},data:{updatedAt:now}});
+      if (changed.count !== 1) throw stale();
+      await tx.bookingParticipant.update({where:{id:placeholder.id},data:{fullName,eligibilityStatus:'PENDING',snapshotAt:null,
+        identitySnapshot:Prisma.DbNull,emergencySnapshot:Prisma.DbNull,profileSnapshot:Prisma.DbNull,equipmentSnapshot:Prisma.DbNull}});
+      await this.audit.record({actorId:accountId,action:'MARINE_PASSENGER_NAME_DRAFTED',resource:'BookingParticipant',resourceId:placeholder.id,
+        metadata:{tripId,bookingId,marineAssetId:booking.trip.marineAssetId,seatCountUnchanged:true,
+          requiresTravelerConsent:true,requiresCenterEligibilityReview:true,financialActionExecuted:false}},tx);
+      return {participantId:placeholder.id,bookingId,tripId,fullName,status:'PENDING',requiresTravelerConsent:true,
+        requiresCenterEligibilityReview:true,seats:booking.seats,bookingStatus:'PENDING',financialActionExecuted:false,updatedAt:now.toISOString()};
+    });
+  }
+
   private validate(input: Record<string, unknown>) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['action', 'requestId', 'expectedState', 'reason', 'financialAcknowledged', 'policyReviewAcknowledged'].includes(k))) throw new BadRequestException('حقول إجراء الحجز غير صالحة.');
     if (!['CONFIRM', 'CANCEL'].includes(String(input.action)) || typeof input.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId) || typeof input.expectedState !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedState)) throw new BadRequestException('حمّل تفاصيل الحجز قبل تنفيذ الإجراء.');
