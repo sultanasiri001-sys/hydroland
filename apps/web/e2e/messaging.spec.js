@@ -261,3 +261,17 @@ test('indicator refresh overlapping the final history request preserves all load
   await expect(older).toHaveCount(0);
   expect(await visibleMessages.evaluateAll(messages=>new Set(messages.map(m=>m.dataset.messageId)).size)).toBe(401);
 });
+
+test('conversation removal clears the open thread and its sidebar preview',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  await page.route(/\/api\/v1\/messages\/conversations\/history-a$/,route=>json(route,{message:'Conversation unavailable'},404));
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+});

@@ -73,7 +73,7 @@
   const auth=()=>window.HydrolandAuth;
   const toast=message=>{const t=document.getElementById('toast');if(!t)return;uiLocale.setMessage(t, message);t.classList.add('visible');setTimeout(()=>t.classList.remove('visible'),2200)};
   const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0};
-  const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw new Error(body?.message||`HTTP_${response.status}`);return body};
+  const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw Object.assign(new Error(body?.message||`HTTP_${response.status}`),{status:response.status});return body};
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const me=()=>window.HydrolandProfileData?.profile?.id||null;
   let unreadConversationCount=0;
@@ -146,12 +146,24 @@
       article.appendChild(button);
     }
   }
+  async function requestThread(path,conversationId,revision){
+    try{return await request(path)}
+    catch(error){
+      if(active(revision)&&state.selectedId===conversationId&&[401,403,404].includes(error.status)){
+        resetConversation();
+        state.conversations=error.status===401?[]:state.conversations.filter(item=>item.id!==conversationId);
+        renderList();
+        updateMessageIndicators(countUnreadConversations(state.conversations));
+      }
+      throw error;
+    }
+  }
   async function loadOlder(){
     const conversation=state.current,revision=state.navigation;
     if(!conversation?.hasMore||!conversation.olderCursor||state.historyLoading||!active(revision))return;
     state.historyLoading=true;const button=state.dialog.querySelector('[data-load-older-messages]');if(button)button.disabled=true;status(uiLocale.message('جارٍ تحميل الرسائل الأقدم...'));
     try{
-      const page=await request('/messages/conversations/'+encodeURIComponent(conversation.id)+'/messages?before='+encodeURIComponent(conversation.olderCursor));
+      const page=await requestThread('/messages/conversations/'+encodeURIComponent(conversation.id)+'/messages?before='+encodeURIComponent(conversation.olderCursor),conversation.id,revision);
       if(!active(revision))return;
       const seen=new Set(conversation.messages.map(message=>message.id));
       conversation.messages=[...page.messages.filter(message=>!seen.has(message.id)),...conversation.messages];
@@ -166,7 +178,7 @@
       void refreshAudioPolicy();renderList();
       const conversation=state.current,revision=state.navigation;
       if(conversation&&!state.historyLoading){
-        const fresh=await request('/messages/conversations/'+encodeURIComponent(conversation.id));
+        const fresh=await requestThread('/messages/conversations/'+encodeURIComponent(conversation.id),conversation.id,revision);
         if(active(revision)&&state.current===conversation&&!state.historyLoading){
           if(conversation.historyExpanded&&fresh.messages?.length){
             const overlap=conversation.messages.findIndex(message=>message.id===fresh.messages[0].id);
@@ -187,7 +199,7 @@
   const open=async()=>{if(!auth()?.isAuthenticated?.()){forceLogin();return}const dialog=ensureDialog();dialog.showModal();applyAudioPolicy(false);const revision=state.navigation;status(uiLocale.message('جارٍ تحميل المحادثات...'));await Promise.all([load(),refreshAudioPolicy()]);if(active(revision))status('')};
   const openConversation=async id=>{
     const sameConversation=state.selectedId===id;resetConversation(!sameConversation);state.selectedId=id;const revision=state.navigation;
-    try{status(uiLocale.message('جارٍ تحميل الرسائل...'));const conversation=await request('/messages/conversations/'+encodeURIComponent(id));if(!active(revision))return;state.current=conversation;renderList();renderConversation(conversation);await request('/messages/conversations/'+encodeURIComponent(id)+'/read',{method:'POST',body:'{}'});if(!active(revision))return;await refreshMessageIndicators();if(active(revision))status('')}
+    try{status(uiLocale.message('جارٍ تحميل الرسائل...'));const conversation=await requestThread('/messages/conversations/'+encodeURIComponent(id),id,revision);if(!active(revision))return;state.current=conversation;renderList();renderConversation(conversation);await request('/messages/conversations/'+encodeURIComponent(id)+'/read',{method:'POST',body:'{}'});if(!active(revision))return;await refreshMessageIndicators();if(active(revision))status('')}
     catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر فتح المحادثة')))}
   };
   async function createConversation(event){event.preventDefault();const form=event.currentTarget,data=new FormData(form),participantId=String(data.get('participantId')||'').trim(),title=String(data.get('title')||'').trim(),revision=state.navigation;if(!participantId){status(uiLocale.message('معرّف الطرف الآخر مطلوب'));return}try{status(uiLocale.message('جارٍ إنشاء المحادثة...'));const conversation=await request('/messages/conversations',{method:'POST',body:JSON.stringify({participantAccountIds:[participantId],title:title||undefined})});if(!active(revision))return;form.reset();form.hidden=true;await load();if(active(revision))await openConversation(conversation.id)}catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر إنشاء المحادثة')))}}
@@ -258,4 +270,3 @@
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()});setInterval(()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()},60000);
   window.HydrolandMessages={open,reload:load,openConversation,refreshIndicators:refreshMessageIndicators,refreshAudioPolicy};
 })();
-
