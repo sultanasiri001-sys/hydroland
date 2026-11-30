@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma, TrainingEnrollment } from '@prisma/client';
-import { ageOn, assertTrainingStandardBinding, hasTrainingCredential, parseTrainingStandard, trainingCompletionGaps, trainingStandardBinding, trainingStandardHash, trainingSupervisionLimits, trainingStandardProgressionPolicy, TrainingStandardError } from './training-standard-profile';
+import { ageOn, assertTrainingStandardBinding, hasTrainingCredential, parseTrainingStandard, trainingCompletionGaps, trainingStandardBinding, trainingStandardHash, trainingSupervisionLimits, trainingStandardProgressionPolicy, assertTrainingContextDepth, isNonWaterTrainingEnvironment, trainingContextDeliveryMode, TrainingStandardError } from './training-standard-profile';
 import type { TrainingStandardBinding, TrainingStandardProfile } from './training-standard-profile';
 import { hasInstructorCenterAccess } from './training-center-scope';
 import { readTrainingProgressionEvidence } from './training-progression-evidence';
@@ -9,8 +9,14 @@ import { assertTrainingCalendarAvailable } from '../trips/calendar-training-avai
 import { evaluateDiveProgression, evaluateDivePlanning, DiveProgressionError } from './training-dive-progression';
 import { requireCourseCollection } from '../commerce/course-collection';
 import { participationTrainingGate } from '../participation/participation-evaluator';
+import { TRAINING_STANDARD_CATEGORY, approvedTrainingProfile, readApprovedTrainingProfile } from './training-standard-source';
+import { assertAcademyLearner } from './academy-catalog-integrity';
+import { catalogDefinition } from './academy-catalog-contract';
+import type { AcceptedAcademyExamEvidence } from './academy-assessment-integrity';
 
-const CATEGORY = 'TRAINING_STANDARD_PROFILE';
+export type TrainingStandardCompletionBinding=TrainingStandardBinding&{requiredExamEvidence?:AcceptedAcademyExamEvidence[]};
+
+const CATEGORY = TRAINING_STANDARD_CATEGORY;
 const json = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const inputJson = (value: unknown) => value as Prisma.InputJsonValue;
 const nextRevision = (date: Date) => new Date(Math.max(Date.now(), date.getTime() + 1));
@@ -31,9 +37,18 @@ export async function standardRequest<T>(work: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
+async function sourceIdentity(tx:Prisma.TransactionClient,actorId:string){
+  await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id"::text=${actorId} FOR SHARE`;
+  await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${actorId} ORDER BY "id" FOR SHARE`;
+  const actor=await tx.account.findFirst({where:{id:actorId,status:'ACTIVE',emailVerifiedAt:{not:null}},select:{id:true,personId:true}});
+  if(!actor)throw new ForbiddenException('يتطلب مصدر التدريب حسابًا نشطًا موثق البريد.');
+  return actor;
+}
 async function reviewer(tx: Prisma.TransactionClient, actorId: string) {
-  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: { in: ['ADMIN', 'REVIEWER'] }, status: 'ACTIVE', account: { status: 'ACTIVE' } }, select: { id: true } });
+  const actor=await sourceIdentity(tx,actorId);
+  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: { in: ['ADMIN', 'REVIEWER'] }, status: 'ACTIVE', account: { status: 'ACTIVE',emailVerifiedAt:{not:null} } }, select: { id: true } });
   if (!role) throw new ForbiddenException('يتطلب اعتماد مصدر التدريب مراجعًا مخولًا.');
+  return actor;
 }
 async function audit(tx: Prisma.TransactionClient, actorId: string, action: string, id: string, metadata: Record<string, unknown>) {
   // AuditEvent.actorId references Person, not Account. Preserve the account identity in metadata.
@@ -58,7 +73,7 @@ export async function createTrainingStandardDraft(tx: Prisma.TransactionClient, 
 }
 export async function decideTrainingStandard(tx: Prisma.TransactionClient, actorId: string, id: string, body: Record<string, unknown>) {
   fields(body, ['outcome', 'reviewed', 'expectedUpdatedAt', 'approvalReference', 'validUntil']);
-  await reviewer(tx, actorId);
+  const reviewerAccount=await reviewer(tx, actorId);
   if (!['APPROVE', 'REVOKE'].includes(String(body.outcome)) || body.reviewed !== true) throw new BadRequestException('أكد مراجعة مصادر المنظمة والانطباق وحدود البرنامج.');
   const current = await tx.policyControl.findFirst({ where: { id, category: CATEGORY } });
   if (!current) throw new NotFoundException('معيار التدريب غير موجود.');
@@ -67,7 +82,12 @@ export async function decideTrainingStandard(tx: Prisma.TransactionClient, actor
   const profile = parseTrainingStandard(metadata.profile), contentHash = trainingStandardHash(profile), now = new Date();
   if (metadata.contentHash !== contentHash) throw new ConflictException('بصمة محتوى المعيار غير متطابقة.');
   if (body.outcome === 'APPROVE' && (current.state !== 'REVIEW' || metadata.approval)) throw new ConflictException('أنشئ إصدارًا جديدًا؛ لا يعاد اعتماد معيار سبق حسمه أو سحبه.');
-  if (body.outcome === 'APPROVE' && metadata.createdByAccountId === actorId) throw new ForbiddenException('يلزم مراجع مستقل عن مُعد مصفوفة المعايير.');
+  if(body.outcome==='APPROVE'){
+    if(typeof metadata.createdByAccountId!=='string')throw new ConflictException('هوية مؤلف المصدر ناقصة.');
+    await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id"::text=${metadata.createdByAccountId} FOR SHARE`;
+    const author=await tx.account.findUnique({where:{id:metadata.createdByAccountId},select:{personId:true}});
+    if(!author||author.personId===reviewerAccount.personId)throw new ForbiddenException('يلزم مراجع مستقل عن مُعد مصفوفة المعايير.');
+  }
   const validUntil = body.outcome === 'APPROVE' ? revision(body.validUntil) : null;
   if (validUntil && validUntil <= now) throw new BadRequestException('صلاحية اعتماد المعيار يجب أن تنتهي مستقبلًا.');
   const state = body.outcome === 'APPROVE' ? 'APPROVED' : 'REVOKED';
@@ -77,19 +97,36 @@ export async function decideTrainingStandard(tx: Prisma.TransactionClient, actor
   await audit(tx, actorId, 'training.standard_decided', id, { state, contentHash, reference });
   return { id, state, contentHash };
 }
-function readApprovedProfile(row: { id: string; state: string; metadata: unknown } | null, now = new Date()) {
-  const metadata = json(row?.metadata), approval = json(metadata.approval);
-  if (!row || row.state !== 'APPROVED' || !approval.reviewedByAccountId || !approval.approvalReference || !Number.isFinite(Date.parse(String(approval.reviewedAt))) || Date.parse(String(approval.reviewedAt)) > now.getTime() || !(Date.parse(String(approval.validUntil)) > now.getTime())) throw new ConflictException({ code: 'TRAINING_STANDARD_NOT_APPROVED', message: 'لا يوجد إصدار نافذ معتمد لبرنامج المنظمة؛ يبقى التدريب موقوفًا.' });
-  const profile = parseTrainingStandard(metadata.profile), hash = trainingStandardHash(profile);
-  if (hash !== metadata.contentHash || hash !== approval.profileHash || metadata.createdByAccountId === approval.reviewedByAccountId) throw new ConflictException('مصدر المعيار أو مراجعته لا يطابقان الإصدار المعتمد.');
-  return { id: row.id, profile, contentHash: hash };
+async function linkedAcademyPolicy(tx:Prisma.TransactionClient,enrollment:Pick<TrainingEnrollment,'id'|'storeCourseOfferId'|'studentAccountId'|'centerOrganizationId'|'courseCode'>){
+  if(!enrollment.storeCourseOfferId)return null;
+  const course=await tx.academyCatalogEntry.findUnique({where:{offerId:enrollment.storeCourseOfferId}});
+  if(!course)return null;
+  if(course.centerOrganizationId!==enrollment.centerOrganizationId||course.courseCode!==enrollment.courseCode)throw new ConflictException('The original enrollment does not match its academy course.');
+  const binding=await tx.academyEnrollmentBinding.findUnique({where:{enrollmentId:enrollment.id},select:{curriculumVersionId:true}});
+  let pinnedHash:string|undefined;
+  if(binding){
+    const curriculum=await tx.academyCurriculumVersion.findUnique({where:{id:binding.curriculumVersionId},select:{catalogCourseId:true,catalogHash:true,offerId:true,centerOrganizationId:true,courseCode:true,state:true,rightsValidUntil:true}});
+    if(!curriculum||curriculum.catalogCourseId!==course.id||!curriculum.catalogHash||curriculum.offerId!==enrollment.storeCourseOfferId||curriculum.centerOrganizationId!==enrollment.centerOrganizationId||curriculum.courseCode!==enrollment.courseCode||curriculum.state!=='PUBLISHED'||curriculum.rightsValidUntil<=new Date())throw new ConflictException('The pinned academy curriculum source is not current.');
+    pinnedHash=curriculum.catalogHash;
+  }
+  const source=await assertAcademyLearner(tx,course.id,enrollment.studentAccountId,pinnedHash);
+  return{...source,policy:catalogDefinition(source.revision.definition)};
 }
-async function approvedProfile(tx: Prisma.TransactionClient, id: string, now = new Date()) {
-  return readApprovedProfile(await tx.policyControl.findFirst({ where: { id, category: CATEGORY } }), now);
+export async function trainingStandardContextChoices(tx:Prisma.TransactionClient,enrollment:Pick<TrainingEnrollment,'id'|'metadata'|'storeCourseOfferId'|'studentAccountId'|'centerOrganizationId'|'courseCode'>){
+  const metadata=json(enrollment.metadata),binding=metadata.trainingStandard as TrainingStandardBinding|undefined;
+  if(!binding||typeof binding.profileId!=='string')return{binding:null,context:null,contexts:[],sourceState:'NOT_BOUND'};
+  try{
+    const {profile}=await approvedTrainingProfile(tx,binding.profileId);
+    assertTrainingStandardBinding(binding,binding.profileId,profile,enrollment.courseCode);
+    const academy=await linkedAcademyPolicy(tx,enrollment);
+    if(academy&&(!academy.policy.operationalProfileId||academy.policy.operationalProfileId!==binding.profileId||academy.policy.operationalProfileHash!==binding.profileHash))throw new ConflictException('The academy operational profile binding is not current.');
+    return{binding,context:metadata.trainingStandardContext??null,contexts:profile.requirements.supervision.map(row=>({environment:row.environment,minimumAge:row.minimumAge,maximumAge:row.maximumAge,studentsPerInstructor:row.studentsPerInstructor,...(!isNonWaterTrainingEnvironment(row.environment)?{maximumDepthMetres:row.maximumDepthMetres}:{})})),sourceState:'APPROVED'};
+  }catch(error){if(error instanceof ConflictException||error instanceof ForbiddenException||error instanceof TrainingStandardError)return{binding,context:null,contexts:[],sourceState:'BLOCKED'};throw error;}
 }
 export async function trainingStandardCatalog(tx: Prisma.TransactionClient, actorId: string) {
+  await sourceIdentity(tx,actorId);
   const select = { role: true, account: { select: { person: { select: { credentials: true } } } } } as const;
-  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: { in: ['ADMIN', 'REVIEWER'] }, status: 'ACTIVE', account: { status: 'ACTIVE' } }, select }) || await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: 'INSTRUCTOR', status: 'ACTIVE', account: { status: 'ACTIVE' } }, select });
+  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: { in: ['ADMIN', 'REVIEWER'] }, status: 'ACTIVE', account: { status: 'ACTIVE',emailVerifiedAt:{not:null} } }, select }) || await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: 'INSTRUCTOR', status: 'ACTIVE', account: { status: 'ACTIVE',emailVerifiedAt:{not:null} } }, select });
   if (!role) throw new ForbiddenException('يتطلب عرض المعايير حساب مدرب أو مراجع نشطًا.');
   const rows = await tx.policyControl.findMany({ where: { category: CATEGORY }, orderBy: [{ labelAr: 'asc' }, { id: 'asc' }], take: 201 });
   if (rows.length > 200) throw new ConflictException('كتالوج المعايير يتطلب تقسيمًا إلى صفحات؛ لا يعرض اختيارًا ناقصًا.');
@@ -97,7 +134,7 @@ export async function trainingStandardCatalog(tx: Prisma.TransactionClient, acto
   for (const row of rows) {
     if (role.role !== 'INSTRUCTOR') { const metadata=json(row.metadata); profiles.push({ id: row.id, state: row.state, updatedAt: row.updatedAt, profile: parseTrainingStandard(metadata.profile), contentHash: String(metadata.contentHash), approval: metadata.approval }); }
     else if (row.state === 'APPROVED') {
-      try { const approved = readApprovedProfile(row); if (hasTrainingCredential(role.account.person.credentials, approved.profile.agencyCode, approved.profile.requirements.instructorCredentialTitles, new Date())) profiles.push({ ...approved, state: 'APPROVED', updatedAt: row.updatedAt }); }
+      try { const approved = readApprovedTrainingProfile(row); if (hasTrainingCredential(role.account.person.credentials, approved.profile.agencyCode, approved.profile.requirements.instructorCredentialTitles, new Date())) profiles.push({ ...approved, state: 'APPROVED', updatedAt: row.updatedAt }); }
       catch (error) { if (!(error instanceof ConflictException) && !(error instanceof TrainingStandardError)) throw error; }
     }
   }
@@ -107,24 +144,27 @@ export async function trainingStandardOptions(tx: Prisma.TransactionClient, acto
   const enrollment = await tx.trainingEnrollment.findUnique({ where: { id: enrollmentId }, include: { record: { include: { sessions: true, stages: { include: { skills: true } } } } } });
   if (!enrollment || enrollment.instructorAccountId !== actorId || !await hasInstructorCenterAccess(tx,actorId,enrollment.centerOrganizationId)) throw new ForbiddenException('اختيار المنظمة من صلاحية المدرب المكلف بالدورة داخل نطاق مركزه النشط.');
   const catalog = await trainingStandardCatalog(tx, actorId), metadata = json(enrollment.metadata);
+  const academy=await linkedAcademyPolicy(tx,enrollment);
   return { enrollmentId, updatedAt: enrollment.updatedAt, binding: metadata.trainingStandard || null, context: metadata.trainingStandardContext || null,
-    profiles: catalog.profiles.filter(row => json(row.profile).programCode === enrollment.courseCode),
+    profiles: catalog.profiles.filter(row => json(row.profile).programCode === enrollment.courseCode&&(!academy||row.id===academy.policy.operationalProfileId&&row.contentHash===academy.policy.operationalProfileHash)),
+    operationalSourceRequired:Boolean(academy&&!academy.policy.operationalProfileId),
     canSelect: !metadata.trainingStandard && ['PENDING', 'ACTIVE'].includes(enrollment.status) && !enrollment.record?.sessions.length && !enrollment.record?.stages.some(stage => stage.skills.some(skill => skill.signedOffAt)) };
 }
 export async function bindTrainingStandard(tx: Prisma.TransactionClient, actorId: string, enrollmentId: string, body: Record<string, unknown>) {
+  await sourceIdentity(tx,actorId);
   fields(body, ['profileId', 'environment', 'plannedMaximumDepthMetres', 'expectedUpdatedAt', 'reason']);
   if (typeof body.profileId !== 'string' || body.profileId.length > 100) throw new BadRequestException('اختر إصدار البرنامج.');
   const expected = revision(body.expectedUpdatedAt), reference = reason(body.reason);
   const enrollment = await tx.trainingEnrollment.findUnique({ where: { id: enrollmentId }, include: { record: { include: { sessions: true, stages: { include: { skills: true } } } } } });
   if (!enrollment) throw new NotFoundException('تسجيل التدريب غير موجود.');
-  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: 'INSTRUCTOR', status: 'ACTIVE', account: { status: 'ACTIVE' } }, select: { id: true } });
+  const role = await tx.roleAssignment.findFirst({ where: { accountId: actorId, role: 'INSTRUCTOR', status: 'ACTIVE', account: { status: 'ACTIVE',emailVerifiedAt:{not:null} } }, select: { id: true } });
   if (enrollment.instructorAccountId !== actorId || !role || !await hasInstructorCenterAccess(tx,actorId,enrollment.centerOrganizationId)) throw new ForbiddenException('اختيار المنظمة من صلاحية المدرب المكلف بالدورة داخل نطاق مركزه النشط.');
   const metadata = json(enrollment.metadata);
   if (metadata.trainingStandard || !['PENDING', 'ACTIVE'].includes(enrollment.status) || enrollment.record?.sessions.length || enrollment.record?.stages.some(stage => stage.skills.some(skill => skill.signedOffAt))) throw new ConflictException('اختيار الإصدار ثابت؛ لا يغيّر بعد الربط أو بدء أدلة التدريب.');
   if (enrollment.updatedAt.getTime() !== expected.getTime()) throw new ConflictException('تغيرت الدورة؛ حدّث الخطة.');
-  const { profile } = await approvedProfile(tx, body.profileId), binding = trainingStandardBinding(body.profileId, profile);
+  const { profile } = await approvedTrainingProfile(tx, body.profileId), binding = trainingStandardBinding(body.profileId, profile);
   assertTrainingStandardBinding(binding, body.profileId, profile, enrollment.courseCode);
-  const context = { environment: body.environment, plannedMaximumDepthMetres: body.plannedMaximumDepthMetres };
+  const context = { environment: body.environment, ...(body.plannedMaximumDepthMetres!==undefined?{plannedMaximumDepthMetres:body.plannedMaximumDepthMetres}:{}) };
   const boundMetadata = { ...metadata, trainingStandard: binding, trainingStandardContext: context };
   await assertTrainingStandardReady(tx, { ...enrollment, metadata: inputJson(boundMetadata) as Prisma.JsonValue }, actorId);
   const changed = await tx.trainingEnrollment.updateMany({ where: { id: enrollmentId, updatedAt: expected }, data: { metadata: inputJson(boundMetadata), updatedAt: nextRevision(enrollment.updatedAt) } });
@@ -134,7 +174,7 @@ export async function bindTrainingStandard(tx: Prisma.TransactionClient, actorId
   const missingCodes = profile.requirements.requiredSkillCodes.filter(code => !existingCodes.has(code));
   if (missingCodes.length) {
     if (record.stages.length >= 50 || record.stages.flatMap(stage => stage.skills).length + missingCodes.length > 200) throw new ConflictException('خطة التدريب تتجاوز حدود المراحل أو المهارات.');
-    const stage = await tx.trainingStage.create({ data: { trainingRecordId: record.id, stageType: 'AGENCY_REQUIREMENTS', deliveryMode: 'BLENDED', sequence: 1 + Math.max(0, ...record.stages.map(item => item.sequence)) } });
+    const stage = await tx.trainingStage.create({ data: { trainingRecordId: record.id, stageType: 'AGENCY_REQUIREMENTS', deliveryMode: trainingContextDeliveryMode(context.environment), sequence: 1 + Math.max(0, ...record.stages.map(item => item.sequence)) } });
     await tx.trainingSkill.createMany({ data: missingCodes.map(skillCode => ({ trainingStageId: stage.id, skillCode, name: skillCode })) });
   }
   await tx.trainingRecord.update({ where: { id: record.id }, data: { updatedAt: nextRevision(record.updatedAt) } });
@@ -148,19 +188,25 @@ export async function assertTrainingStandardReady(tx: Prisma.TransactionClient, 
   await requireCourseCollection(tx, enrollment);
   const metadata = json(enrollment.metadata), binding = metadata.trainingStandard as TrainingStandardBinding | undefined;
   if (!binding || typeof binding.profileId !== 'string') throw new ConflictException({ code: 'STANDARD_SELECTION_REQUIRED', message: 'اختر المنظمة وبرنامجًا بإصدار معتمد قبل بدء التدريب.' });
-  const { profile } = await approvedProfile(tx, binding.profileId, at);
+  const { profile } = await approvedTrainingProfile(tx, binding.profileId, at);
   assertTrainingStandardBinding(binding, binding.profileId, profile, enrollment.courseCode);
+  const academy=await linkedAcademyPolicy(tx,enrollment);
+  if(academy&&(!academy.policy.operationalProfileId||!academy.policy.operationalProfileHash))throw new ConflictException({code:'ACADEMY_OPERATIONAL_PROFILE_REQUIRED',message:'The academy course is content-only until an independently approved operational profile is pinned.'});
+  if(academy&&(academy.policy.operationalProfileId!==binding.profileId||academy.policy.operationalProfileHash!==binding.profileHash))throw new ConflictException({code:'ACADEMY_OPERATIONAL_PROFILE_MISMATCH',message:'The enrollment standard does not match its reviewed academy course policy.'});
   if (!instructorAccountId) throw new ConflictException('مدرب الدورة غير محدد.');
+  await tx.$queryRaw`SELECT "id" FROM "Account" WHERE "id"::text IN (${instructorAccountId},${enrollment.studentAccountId}) ORDER BY "id" FOR SHARE`;
+  await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${instructorAccountId} AND "role"='INSTRUCTOR' FOR SHARE`;
+  await tx.$queryRaw`SELECT "id" FROM "OrganizationMember" WHERE "accountId"::text=${instructorAccountId} AND "organizationId"::text=${enrollment.centerOrganizationId} FOR SHARE`;
   if (!await hasInstructorCenterAccess(tx,instructorAccountId,enrollment.centerOrganizationId)) throw new ForbiddenException('عضوية المدرب أو مركز التدريب غير نشطين.');
-  const instructor = await tx.account.findFirst({ where: { id: instructorAccountId, status: 'ACTIVE', roleAssignments: { some: { role: 'INSTRUCTOR', status: 'ACTIVE' } } }, select: { person: { select: { credentials: true } } } });
+  const instructor = await tx.account.findFirst({ where: { id: instructorAccountId, status: 'ACTIVE',emailVerifiedAt:{not:null}, roleAssignments: { some: { role: 'INSTRUCTOR', status: 'ACTIVE' } } }, select: { person: { select: { credentials: true } } } });
   const now = new Date();
   if (!instructor || !hasTrainingCredential(instructor.person.credentials, profile.agencyCode, profile.requirements.instructorCredentialTitles, now) || !hasTrainingCredential(instructor.person.credentials, profile.agencyCode, profile.requirements.instructorCredentialTitles, at)) throw new ConflictException({ code: 'AGENCY_INSTRUCTOR_CREDENTIAL_REQUIRED', message: 'لم يثبت تأهيل المدرب الساري لدى المنظمة لهذا البرنامج.' });
-  const student = await tx.account.findFirst({ where: { id: enrollment.studentAccountId, status: 'ACTIVE' }, select: { diverProfile: { select: { dateOfBirth: true } }, person: { select: { credentials: true } } } });
+  const student = await tx.account.findFirst({ where: { id: enrollment.studentAccountId, status: 'ACTIVE',emailVerifiedAt:{not:null} }, select: { diverProfile: { select: { dateOfBirth: true } }, person: { select: { credentials: true } } } });
   const age = ageOn(student?.diverProfile?.dateOfBirth, at);
   if (!student || age === null) throw new ConflictException('تاريخ ميلاد المتدرب مطلوب للتحقق من شروط البرنامج.');
   if (profile.requirements.prerequisites.some(item => !hasTrainingCredential(student.person.credentials, item.issuer, [item.title], at))) throw new ConflictException('لم تستوف مؤهلات الالتحاق ببرنامج المنظمة.');
   const context = json(sessionContext === undefined ? metadata.trainingStandardContext : sessionContext), limits = trainingSupervisionLimits(profile, age, String(context.environment));
-  if (typeof context.plannedMaximumDepthMetres !== 'number' || !Number.isFinite(context.plannedMaximumDepthMetres) || context.plannedMaximumDepthMetres < 0 || context.plannedMaximumDepthMetres > limits.maximumDepthMetres) throw new ConflictException('حد العمق المخطط غير موثق أو يتجاوز حد البرنامج لهذا العمر والبيئة.');
+  assertTrainingContextDepth(context,limits.maximumDepthMetres);
   // Existing sessions are individual and the calendar forbids overlapping instructor assignments.
   // No capacity toggle can bypass these profile/qualification gates or increase group ratios.
   await participationTrainingGate(tx, enrollment.id, at);
@@ -213,11 +259,20 @@ async function boundTrainingEvidence(tx: Prisma.TransactionClient, enrollmentId:
   }
   return { enrollment, profile, binding, documents, verifiedFormCodes, acceptedSkills, completedSkillCodes, progressionPolicy, progressionEvidence, qualifyingDives };
 }
-export async function assertTrainingStandardCompletion(tx: Prisma.TransactionClient, enrollmentId: string) {
+export async function assertTrainingStandardCompletion(tx: Prisma.TransactionClient, enrollmentId: string):Promise<TrainingStandardCompletionBinding> {
   const { enrollment, profile, binding, verifiedFormCodes, completedSkillCodes, qualifyingDives } = await boundTrainingEvidence(tx, enrollmentId);
   const record = enrollment.record;
   const gaps = trainingCompletionGaps(profile, { completedSessions: record?.sessions.filter(session => session.status === 'COMPLETED').length || 0, completedSkillCodes, verifiedFormCodes, verifiedOpenWaterDives: qualifyingDives, verifiedOpenWaterMinutes: 0 });
   if (gaps.length) throw new ConflictException({ code: 'TRAINING_STANDARD_EVIDENCE_REQUIRED', gaps, message: 'لم تكتمل أدلة برنامج المنظمة: المهارات والجلسات والنماذج والغوصات الموثقة.' });
+  const academy=await linkedAcademyPolicy(tx,enrollment);
+  if(academy?.policy.requiredExamKeys?.length){
+    // Load the additional learning gate only for explicitly configured courses.
+    // Native legacy source contracts remain dependency-free before installation.
+    const {assertRequiredAcademyExamEvidence}=await import('./academy-assessment-integrity');
+    const requiredExamEvidence=await assertRequiredAcademyExamEvidence(tx,{enrollmentId,studentAccountId:enrollment.studentAccountId,
+      centerOrganizationId:enrollment.centerOrganizationId,courseCode:enrollment.courseCode,policy:academy.policy});
+    return{...binding,requiredExamEvidence};
+  }
   return binding;
 }
 
@@ -229,6 +284,7 @@ export async function assertTrainingDivePlan(tx: Prisma.TransactionClient, enrol
   await assertTrainingStandardReady(tx, row, instructorId, endsAt, contextInput);
   const progression = trainingStandardProgressionPolicy(profile);
   const context = json(contextInput);
+  if(isNonWaterTrainingEnvironment(context.environment))return;
   if (!progression) {
     if (context.environment === 'OPEN_WATER') throw new ConflictException({ code: 'DIVE_PROGRESSION_POLICY_REQUIRED', message: 'يلزم إصدار معتمد لتدرج الغوص قبل الجدولة.' });
     return;
@@ -251,7 +307,7 @@ export async function assertTrainingDivePlan(tx: Prisma.TransactionClient, enrol
     if (!end) throw new ConflictException('يلزم وقت نهاية لكل جلسة في الخطة.');
     return { id, profileHash: state.binding.profileHash, environment: value.environment, startsAt: start.toISOString(), endsAt: end.toISOString(), kind: open ? value.diveKind : null, qualifyingNumber: open ? value.qualifyingNumber : null, maximumDepthMetres: value.plannedMaximumDepthMetres };
   };
-  const plans = (state.enrollment.record?.sessions || []).filter(item=>item.id!==sessionId&&['SCHEDULED','CHECK_IN_OPEN'].includes(item.status)).map(item=>makePlan('plan:'+item.id,item.startsAt,item.endsAt,json(item.evidence).trainingStandardContext));
+  const plans = (state.enrollment.record?.sessions || []).filter(item=>item.id!==sessionId&&['SCHEDULED','CHECK_IN_OPEN'].includes(item.status)&&!isNonWaterTrainingEnvironment(json(json(item.evidence).trainingStandardContext).environment)).map(item=>makePlan('plan:'+item.id,item.startsAt,item.endsAt,json(item.evidence).trainingStandardContext));
   plans.push(makePlan(proposedId, startsAt, endsAt, context));
   try {
     const result = evaluateDivePlanning(progression, state.progressionEvidence.dives, state.acceptedSkills.map(skill=>({code:skill.skillCode,profileHash:state.binding.profileHash,completedAt:skill.signedOffAt!.toISOString()})),asOf.toISOString(),state.progressionEvidence.confined,plans,starting?proposedId:undefined);

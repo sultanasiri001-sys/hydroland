@@ -15,6 +15,7 @@ const publicReasonCodes = new Set([
   'AGENCY_INSTRUCTOR_CREDENTIAL_REQUIRED', 'TRAINING_STANDARD_EVIDENCE_REQUIRED',
   'DIVE_PROGRESSION_POLICY_REQUIRED', 'TRAINING_DIVE_PROGRESSION_REQUIRED', 'DIVE_EVIDENCE_INVALID',
   'PARTICIPATION_NOT_CLEARED', 'COURSE_COLLECTION_REQUIRED',
+  'ACADEMY_REQUIRED_EXAMS_NOT_PASSED',
 ]);
 
 /** Read-only projection of the exact production completion gate, not a second policy. */
@@ -37,7 +38,9 @@ export async function certificateCompletionReadiness(tx: Prisma.TransactionClien
       const code = response && typeof response === 'object' && 'code' in response ? response.code : null;
       reasonCodes.push(typeof code === 'string' && publicReasonCodes.has(code) ? code : 'COMPLETION_EVIDENCE_REVIEW_REQUIRED');
       // Do not expose D01 medical/identity details, raw database errors or source payloads.
-      reasons.push('تتطلب مصادر البرنامج أو الأهلية أو أدلة الإتمام مراجعة حالية قبل الاعتماد الداخلي.');
+      reasons.push(code==='ACADEMY_REQUIRED_EXAMS_NOT_PASSED'
+        ?'اجتز الاختبارات الإلزامية المرتبطة بإصدار المنهج قبل الاعتماد الداخلي.'
+        :'تتطلب مصادر البرنامج أو الأهلية أو أدلة الإتمام مراجعة حالية قبل الاعتماد الداخلي.');
     }
   }
   return {

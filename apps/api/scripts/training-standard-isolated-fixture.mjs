@@ -19,6 +19,7 @@ export function trainingStandardFixture(db, base, options = {}) {
   let previousParticipationPolicy, legacyConfigured = false;
   const namespace = randomUUID(), profileIds = [], credentialIds = [], diverProfileIds = [], profiles = new Map();
   const participation = participationFixture(db, base), suppliedProviders = [], instructorAccounts = new Set(), membershipIds = [];
+  const preparedInstructors = new Set(), verifiedInstructorIds = new Set();
   let syntheticProvider = null;
   const context = { environment: 'POOL', plannedMaximumDepthMetres: 0 };
   async function providerMember(accountId) {
@@ -28,6 +29,15 @@ export function trainingStandardFixture(db, base, options = {}) {
   }
   async function participant(accountId, instructor = false) {
     const account = await db.account.findUniqueOrThrow({ where: { id: accountId } });
+    if (instructor && !preparedInstructors.has(accountId)) {
+      preparedInstructors.add(accountId);
+      if (!account.emailVerifiedAt) {
+        // Initial synthetic qualification prerequisite, never a production
+        // verification. Repeated setup must not undo a revocation negative.
+        await db.account.update({ where: { id: accountId }, data: { emailVerifiedAt: new Date() } });
+        verifiedInstructorIds.add(accountId);
+      }
+    }
     const birth = await db.diverProfile.findUnique({ where: { accountId } });
     if (!birth) { const row = await db.diverProfile.create({ data: { accountId, dateOfBirth: new Date('1990-01-01') } }); diverProfileIds.push(row.id); }
     else assert.ok(birth.dateOfBirth, 'Existing fixture birth date must be explicit');
@@ -84,6 +94,8 @@ export function trainingStandardFixture(db, base, options = {}) {
   async function cleanup() {
     await db.organizationMember.deleteMany({ where: { id: { in: membershipIds } } });
     await participation.cleanup();
+    await db.account.updateMany({ where: { id: { in: [...verifiedInstructorIds] } }, data: { emailVerifiedAt: null } });
+    verifiedInstructorIds.clear(); preparedInstructors.clear();
     await db.trainingEnrollment.updateMany({ where: { id: { in: suppliedProviders } }, data: { centerOrganizationId: null } });
     await db.policyControl.deleteMany({ where: { id: { in: profileIds } } });
     await db.credential.deleteMany({ where: { id: { in: credentialIds } } });

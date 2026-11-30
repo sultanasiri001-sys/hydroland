@@ -23,6 +23,7 @@ export class TrainingController {
   ) {}
 
   @Get('standards')
+  @Header('Cache-Control','private, no-store')
   standards(@Req() request:AuthenticatedRequest){return this.training.standardCatalog(request.auth.accountId);}
 
   @Post('standards')
@@ -32,6 +33,7 @@ export class TrainingController {
   decideStandard(@Req() request:AuthenticatedRequest,@Param('id') id:string,@Body() body:Record<string,unknown>){return this.training.decideStandard(request.auth.accountId,id,body);}
 
   @Get('professional/me/enrollments/:id/standard-options')
+  @Header('Cache-Control','private, no-store')
   standardOptions(@Req() request:AuthenticatedRequest,@Param('id') id:string){return this.training.standardOptions(request.auth.accountId,id);}
 
   @Post('professional/me/enrollments/:id/standard')

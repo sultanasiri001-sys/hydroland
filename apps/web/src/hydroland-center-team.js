@@ -117,6 +117,16 @@
   "مدرب الجلسة": "Session instructor",
   "بيئة الجلسة حسب برنامج المنظمة": "Session environment under the agency program",
   "اختر البيئة": "Choose an environment",
+  "تدريب إلكتروني": "Online training",
+  "قاعة تدريب": "Classroom",
+  "تدريب على السطح": "Surface training",
+  "العمق غير منطبق على هذا السياق": "Depth is not applicable to this context",
+  "مرحلة التدريب المرتبطة": "Linked training stage",
+  "اختر المرحلة": "Choose a stage",
+  "متطلبات البرنامج المعتمد": "Approved program requirements",
+  "اختر سياقًا ومرحلة من المصدر المعتمد قبل الجدولة.": "Choose a context and stage from the approved source before scheduling.",
+  "يلزم ربط إصدار مصدر معتمد بواسطة المدرب المكلف قبل جدولة هذه الدورة.": "The assigned instructor must bind an approved source version before scheduling this course.",
+  "إصدار المصدر المرتبط": "Bound source edition",
   "مسبح": "Pool",
   "مياه محصورة": "Confined water",
   "مياه مفتوحة": "Open water",
@@ -193,7 +203,8 @@
  const count=value=>Number.isFinite(Number(value))?Math.max(0,Number(value)):0;
  const roles={OWNER:'مالك المركز',ADMIN:'مدير المركز',OPERATOR:'مسؤول تشغيل',INSTRUCTOR:'مدرب غوص',STAFF:'عضو فريق',VIEWER:'مشاهد'};
  const statuses={PENDING:'بانتظار قبول الدعوة',ACTIVE:'نشط',SUSPENDED:'موقوف',REMOVED:'منتهية',DRAFT:'غير مفعل',PENDING_REVIEW:'بانتظار المراجعة',REJECTED:'مرفوض',ARCHIVED:'مؤرشف'};
- const clear=()=>{viewVersion++;section?.remove();section=null};
+ let trainingRows=new Map();
+ const clear=()=>{viewVersion++;trainingRows.clear();section?.remove();section=null};
  const current=(host,version,session)=>host===section&&host.isConnected&&version===viewVersion&&eligible()&&session===auth()?.getSessionVersion?.();
  async function authorize(host,version,session){
    const centralized=access()?.authorizeRole;if(typeof centralized!=='function'){clear();return false}
@@ -209,10 +220,7 @@
    host.addEventListener('change',event=>{
      const sessionForm=event.target.closest('[data-training-session-form="create"]');
      if(sessionForm&&['environment','diveKind'].includes(event.target.name)){
-       const group=sessionForm.querySelector('[data-dive-plan]'),open=sessionForm.elements.environment.value==='OPEN_WATER';
-       group.hidden=!open;sessionForm.elements.diveKind.disabled=!open;sessionForm.elements.diveKind.required=open;
-       const numbered=open&&sessionForm.elements.diveKind.value==='QUALIFYING';sessionForm.elements.qualifyingNumber.disabled=!numbered;sessionForm.elements.qualifyingNumber.required=numbered;
-       if(!numbered)sessionForm.elements.qualifyingNumber.value='';
+       syncSessionContext(sessionForm,trainingRows.get(sessionForm.dataset.id));
        return;
      }
      const form=event.target.closest('[data-team-manage]');if(!form||event.target.name!=='action')return;
@@ -358,24 +366,33 @@
  const sessionActionLabels={OPEN:'فتح الحضور',INSTRUCTOR_CHECK_IN:'توثيق حضور المدرب من المركز',STUDENT_CHECK_IN:'توثيق حضور المتدرب من المركز',START:'بدء الجلسة',COMPLETE:'إنهاء الجلسة',CANCEL:'إلغاء الجلسة'};
  const riyadhInput=value=>{const date=new Date(value);return value&&Number.isFinite(date.getTime())?new Date(date.getTime()+3*60*60*1000).toISOString().slice(0,16):''};
  const sessionDates=row=>uiLocale.html`<label>بداية الجلسة بتوقيت الرياض<input type="datetime-local" name="startsAt" value="${esc(riyadhInput(row?.startsAt))}" required></label><label>نهاية الجلسة بتوقيت الرياض<input type="datetime-local" name="endsAt" value="${esc(riyadhInput(row?.endsAt))}" required></label>`;
+
+ const nonWaterEnvironments=['ONLINE','CLASSROOM','SURFACE'];
+ const trainingEnvironmentLabels={ONLINE:'تدريب إلكتروني',CLASSROOM:'قاعة تدريب',SURFACE:'تدريب على السطح',POOL:'مسبح',CONFINED_WATER:'مياه محصورة',OPEN_WATER:'مياه مفتوحة'};
+ const sourceContexts=row=>row?.trainingContext?.sourceState==='APPROVED'&&row.trainingContext.binding?Array.isArray(row.trainingContext.contexts)?row.trainingContext.contexts.filter(item=>trainingEnvironmentLabels[item.environment]):[]:[];
+ const contextStages=(row,environment)=>(row?.record?.stages||[]).filter(stage=>!nonWaterEnvironments.includes(environment)||stage.deliveryMode==='BLENDED'||stage.deliveryMode==={ONLINE:'ONLINE',CLASSROOM:'THEORY',SURFACE:'PRACTICAL'}[environment]);
+ function syncSessionContext(form,row){const environment=form.elements.environment.value,nonWater=nonWaterEnvironments.includes(environment),water=['POOL','CONFINED_WATER','OPEN_WATER'].includes(environment),depth=form.elements.plannedMaximumDepthMetres,group=form.querySelector('[data-dive-plan]'),open=environment==='OPEN_WATER';form.querySelector('[data-session-depth]').hidden=!water;form.querySelector('[data-session-depth-na]').hidden=!nonWater;depth.disabled=!water;depth.required=water;if(!water)depth.value='';group.hidden=!open;form.elements.diveKind.disabled=!open;form.elements.diveKind.required=open;const numbered=open&&form.elements.diveKind.value==='QUALIFYING';form.elements.qualifyingNumber.disabled=!numbered;form.elements.qualifyingNumber.required=numbered;if(!numbered)form.elements.qualifyingNumber.value='';if(!open)form.elements.diveKind.value='';const stage=form.elements.trainingStageId,previous=stage.value,choices=contextStages(row,environment);form.querySelector('[data-session-stage]').hidden=!nonWater;stage.disabled=!nonWater;stage.required=nonWater;uiLocale.setHTML(stage,'<option value="">'+uiLocale.label('اختر المرحلة')+'</option>'+choices.map(value=>'<option value="'+esc(value.id)+'"'+(value.id===previous?' selected':'')+'>'+esc(value.sequence??'')+' · '+(value.stageType==='AGENCY_REQUIREMENTS'?uiLocale.label('متطلبات البرنامج المعتمد'):esc(value.stageType))+'</option>').join(''));}
+
  function sessionForm(row,kind,instructors=[]){
    if(kind==='create'&&(!row.canCreateSession||!instructors.length))return '';
+   if(kind==='create'&&!sourceContexts(row).length)return uiLocale.html`<p data-training-source-required>يلزم ربط إصدار مصدر معتمد بواسطة المدرب المكلف قبل جدولة هذه الدورة.</p>`;
    if(kind==='schedule'&&!row.canReschedule)return '';
    const actions=(row.actions||[]).filter(action=>sessionActionLabels[action]);if(kind==='action'&&!actions.length)return '';
    const title=kind==='create'?'إضافة جلسة':kind==='schedule'?'تعديل موعد الجلسة':'الحضور وحالة الجلسة';
    const fields=kind==='action'?uiLocale.html`<label>إجراء الجلسة<select name="action" aria-label="إجراء الجلسة" required><option value="">اختر الإجراء</option>${actions.map(action=>uiLocale.html`<option value="${action}">${uiLocale.messageHTML((value=>value?uiLocale.message(value):value)(sessionActionLabels[action]))}</option>`).join('')}</select></label><p>توثيق الحضور هنا يُسجل باسم إدارة المركز. يفتح الحضور قبل الموعد بـ30 دقيقة، ويبدأ التدريب عند حلول الموعد وبعد تسجيل حضور المدرب والمتدرب.</p>`:(kind==='create'?uiLocale.html`<label>مدرب الجلسة<select name="instructorAccountId" required><option value="">اختر المدرب</option>${instructors.map(person=>uiLocale.html`<option value="${esc(person.accountId)}"${person.accountId===row.instructor?.accountId?' selected':''}>${esc(person.displayName)}</option>`).join('')}</select></label>`:'')+sessionDates(kind==='schedule'?row:null);
-   const standardFields=kind==='create'?uiLocale.html`<label>بيئة الجلسة حسب برنامج المنظمة<select name="environment" required><option value="">اختر البيئة</option><option value="POOL">مسبح</option><option value="CONFINED_WATER">مياه محصورة</option><option value="OPEN_WATER">مياه مفتوحة</option></select></label><label>أقصى عمق مخطط بالمتر<input name="plannedMaximumDepthMetres" type="number" min="0" max="200" step="0.1" required></label><div data-dive-plan hidden><label>نوع غوصة المياه المفتوحة<select name="diveKind" disabled><option value="">اختر النوع</option><option value="QUALIFYING">غوصة تأهيلية</option><option value="EXPERIENCE">غوصة خبرة</option></select></label><label>رقم الغوصة التأهيلية<input name="qualifyingNumber" type="number" min="1" max="200" step="1" disabled></label><p>تُراجع الخطة حسب إصدار المنظمة. يعاد التحقق من الغوصات السابقة والمهارات الفعلية عند بدء الجلسة.</p></div><p>يتحقق الخادم من الإصدار المرتبط بالدورة وتأهيل المدرب وحدود العمر والبيئة قبل الجدولة.</p>`:'';
+   const standardFields=kind==='create'?uiLocale.html`<label>بيئة الجلسة حسب برنامج المنظمة<select name="environment" required><option value="">اختر البيئة</option>${[...new Set(sourceContexts(row).map(item=>item.environment))].map(environment=>uiLocale.html`<option value="${environment}">${uiLocale.label(trainingEnvironmentLabels[environment])}</option>`).join('')}</select></label><label data-session-depth hidden>أقصى عمق مخطط بالمتر<input name="plannedMaximumDepthMetres" type="number" min="0" max="200" step="0.1" disabled></label><p data-session-depth-na hidden>العمق غير منطبق على هذا السياق</p><label data-session-stage hidden>مرحلة التدريب المرتبطة<select name="trainingStageId" disabled><option value="">اختر المرحلة</option></select></label><div data-dive-plan hidden><label>نوع غوصة المياه المفتوحة<select name="diveKind" disabled><option value="">اختر النوع</option><option value="QUALIFYING">غوصة تأهيلية</option><option value="EXPERIENCE">غوصة خبرة</option></select></label><label>رقم الغوصة التأهيلية<input name="qualifyingNumber" type="number" min="1" max="200" step="1" disabled></label><p>تُراجع الخطة حسب إصدار المنظمة. يعاد التحقق من الغوصات السابقة والمهارات الفعلية عند بدء الجلسة.</p></div><p>يتحقق الخادم من الإصدار المرتبط بالدورة وتأهيل المدرب وحدود العمر والبيئة قبل الجدولة.</p>`:'';
    return uiLocale.html`<details><summary>${uiLocale.messageHTML(uiLocale.message(title))}</summary><form data-training-session-form="${kind}" data-id="${esc(row.id)}" data-revision="${esc(row.updatedAt)}"><fieldset>${fields}${standardFields}<label>سبب إجراء الجلسة<textarea name="reason" required maxlength="1000" rows="2"></textarea></label><button type="submit">${uiLocale.messageHTML((kind==='create'?uiLocale.message('حفظ الجلسة'):(kind==='schedule'?uiLocale.message('حفظ الموعد'):uiLocale.message('حفظ إجراء الجلسة'))))}</button></fieldset><p data-session-message role="status"></p><button type="button" data-center-team-retry hidden>تحديث التكليفات</button></form></details>`;
  }
  async function saveSession(event){
    event.preventDefault();const form=event.target,host=form.closest('#hl-center-team');if(!host||!eligible()||form.dataset.busy)return;
    const kind=form.dataset.trainingSessionForm,fields=new FormData(form),payload={reason:fields.get('reason'),expectedUpdatedAt:form.dataset.revision};
    if(kind==='action')payload.action=fields.get('action');else{payload.startsAt=fields.get('startsAt')+':00+03:00';payload.endsAt=fields.get('endsAt')+':00+03:00'}
-   if(kind==='create'){form.dataset.requestId ||= crypto.randomUUID();payload.requestId=form.dataset.requestId;payload.instructorAccountId=fields.get('instructorAccountId');payload.environment=fields.get('environment');payload.plannedMaximumDepthMetres=Number(fields.get('plannedMaximumDepthMetres'));if(payload.environment==='OPEN_WATER'){payload.diveKind=fields.get('diveKind');payload.qualifyingNumber=payload.diveKind==='QUALIFYING'?Number(fields.get('qualifyingNumber')):null}}
+   if(kind==='create'){form.dataset.requestId ||= crypto.randomUUID();payload.requestId=form.dataset.requestId;payload.instructorAccountId=fields.get('instructorAccountId');payload.environment=fields.get('environment');if(!nonWaterEnvironments.includes(payload.environment))payload.plannedMaximumDepthMetres=Number(fields.get('plannedMaximumDepthMetres'));if(fields.get('trainingStageId'))payload.trainingStageId=fields.get('trainingStageId');if(payload.environment==='OPEN_WATER'){payload.diveKind=fields.get('diveKind');payload.qualifyingNumber=payload.diveKind==='QUALIFYING'?Number(fields.get('qualifyingNumber')):null}}
    const version=viewVersion,session=auth()?.getSessionVersion?.(),cursor=lastTrainingCursor,message=form.querySelector('[data-session-message]'),live=()=>current(host,version,session)&&form.isConnected;
    form.dataset.busy='true';form.querySelector('fieldset').disabled=true;form.querySelector('[data-center-team-retry]').hidden=true;uiLocale.setMessage(message, uiLocale.message('جارٍ الحفظ...'));
    try{
      if(!(await authorize(host,version,session))||!live())return;
+     if(kind==='create'){const row=trainingRows.get(form.dataset.id);if(!sourceContexts(row).some(context=>context.environment===payload.environment)||nonWaterEnvironments.includes(payload.environment)&&!contextStages(row,payload.environment).some(stage=>stage.id===payload.trainingStageId))throw localError('اختر سياقًا ومرحلة من المصدر المعتمد قبل الجدولة.');}
      const path=kind==='create'?'enrollments/'+encodeURIComponent(form.dataset.id)+'/sessions':'sessions/'+encodeURIComponent(form.dataset.id)+(kind==='schedule'?'/schedule':'/actions');
      const response=await auth().authorizedFetch('/center/me/training/'+path,{method:kind==='create'?'POST':'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),body=await response.json().catch(()=>null);
      if(!live())return;
@@ -385,6 +402,7 @@
    finally{delete form.dataset.busy;form.querySelector('fieldset').disabled=false}
  }
  function renderAssignments(data,cursor){
+   trainingRows=new Map(data.enrollments.map(row=>[row.id,row]));
    const instructor=row=>`${esc(row.instructor?.displayName||uiLocale.t('لم يُسند بعد'))}${row.instructor&&!row.instructor.eligible?uiLocale.t(' · غير متاح لتكليف جديد'):''}`;
    const rows=data.enrollments.map(row=>uiLocale.html`<article class="hl-course hl-training-assignment" data-training-enrollment="${esc(row.id)}"><div class="hl-course-top"><div><h3>${esc(row.courseCode)}</h3><p>${(value=>value?esc(value):uiLocale.messageHTML(uiLocale.message('متدرب')))(row.student?.displayName)}</p></div><span>${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(trainingStatuses[row.status]) || uiLocale.message('غير معروف')))}</span></div><p>مدرب الدورة: ${instructor(row)}</p>${assignmentForm(row,'enrollment',data.instructors)}${sessionForm(row,'create',data.instructors)}<details><summary>الجلسات المسجلة (${count(row.record?.sessions?.length)})</summary>${(row.record?.sessions?.length?row.record.sessions.map(session=>uiLocale.html`<article class="hl-training-session" data-training-session="${esc(session.id)}"><h4>${esc(trainingDate(session.startsAt))}</h4><p>النهاية: ${(session.endsAt?esc(trainingDate(session.endsAt)):uiLocale.messageHTML(uiLocale.message('غير محددة')))}</p><p>${uiLocale.messageHTML(((value=>value?uiLocale.message(value):value)(trainingStatuses[session.status]) || uiLocale.message('غير معروف')))} · مدرب الجلسة: ${instructor(session)}</p><p>حضور المدرب: ${uiLocale.messageHTML((session.attendance?.instructorCheckedIn?uiLocale.message('مسجل'):uiLocale.message('غير مسجل')))}${uiLocale.messageHTML((session.attendance?.instructorRecordedByCenter?uiLocale.message(' · وثقه المركز'):''))} · حضور المتدرب: ${uiLocale.messageHTML((session.attendance?.studentCheckedIn?uiLocale.message('مسجل'):uiLocale.message('غير مسجل')))}${uiLocale.messageHTML((session.attendance?.studentRecordedByCenter?uiLocale.message(' · وثقه المركز'):''))}</p>${assignmentForm(session,'session',data.instructors)}${sessionForm(session,'schedule')}${sessionForm(session,'action')}</article>`).join(''):uiLocale.html`<p>لا توجد جلسات مسجلة لهذه الدورة حتى الآن.</p>`)}</details></article>`).join('');
    return (rows||uiLocale.html`<p>لا توجد دورات مسجلة مرتبطة بالمركز حتى الآن.</p>`)+uiLocale.html`<div class="hl-member-actions">${(cursor?uiLocale.html`<button type="button" data-training-page="">الصفحة الأولى</button>`:'')}${(data.nextCursor?uiLocale.html`<button type="button" data-training-page="${esc(data.nextCursor)}">الصفحة التالية</button>`:'')}</div>`;
@@ -420,8 +438,8 @@
    }catch(error){if(current(host,version,session))uiLocale.setHTML(list, uiLocale.html`<p role="alert">${localErrorHTML((error instanceof Error?error:undefined), 'تعذر التحميل')}</p><button type="button" data-center-team-retry>إعادة المحاولة</button>`)}
    finally{if(current(host,version,session))list.removeAttribute('aria-busy')}
  }
- for(const name of ['hydroland:session-cleared','hydroland:portal-cleared'])document.addEventListener(name,clear);
- for(const name of ['hydroland:auth-changed','hydroland:role-changed','hydroland:profile-data-ready'])document.addEventListener(name,()=>{if(!eligible())clear()});
+ for(const name of ['hydroland:session-cleared','hydroland:portal-cleared','hydroland:auth-changed','hydroland:session-refreshed'])document.addEventListener(name,clear);
+ for(const name of ['hydroland:role-changed','hydroland:profile-data-ready'])document.addEventListener(name,()=>{if(!eligible())clear()});
  window.HydrolandCenterTeam=Object.freeze({open});
 })();
 
