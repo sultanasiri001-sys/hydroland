@@ -250,6 +250,7 @@ model Account {
   updatedAt DateTime @updatedAt
   person Person @relation(fields:[personId], references:[id], onDelete:Restrict)
   sessions Session[]
+  boatCrewMemberships MarineCrewMember[]
   departmentClosureAssessments DepartmentClosureAssessment[]
   internalResearchInitiatives InternalResearchInitiative[] @relation("InternalResearchCreator")
   marketingCampaignDrafts MarketingCampaignDraft[] @relation("MarketingDraftCreator")
@@ -2955,7 +2956,63 @@ model MarineAsset {
   readiness MarineReadinessSnapshot[]
   maintenance MarineMaintenanceRecord[]
   documents MarineAssetDocument[]
+  crewMembers MarineCrewMember[]
   @@index([organizationId,status])
+}
+
+// F02 boat-bound crew registry, separate from per-trip CrewAssignment.
+// Drafts never authorize operational assignment without independent approval.
+enum MarineCrewReviewStatus {
+  DRAFT
+  CENTER_PENDING
+  OPERATIONS_PENDING
+  PLATFORM_PENDING
+  APPROVED
+  RETURNED
+  REJECTED
+  SUSPENDED
+  REMOVED
+}
+
+model MarineCrewMember {
+  id String @id @default(uuid())
+  marineAssetId String
+  accountId String
+  duty String
+  status MarineCrewReviewStatus @default(DRAFT)
+  revision Int @default(1)
+  reviewNote String?
+  centerReviewedBy String?
+  operationsReviewedBy String?
+  platformReviewedBy String?
+  approvedAt DateTime?
+  removedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  marineAsset MarineAsset @relation(fields:[marineAssetId],references:[id],onDelete:Restrict)
+  account Account @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  documents MarineCrewDocument[]
+  @@unique([marineAssetId,accountId])
+  @@index([marineAssetId,status])
+  @@index([accountId,status])
+}
+
+model MarineCrewDocument {
+  id String @id @default(uuid())
+  marineCrewMemberId String
+  documentType String
+  referenceNumber String?
+  expiresAt DateTime?
+  storageKey String? @unique
+  originalName String?
+  mimeType String?
+  byteSize Int?
+  sha256 String?
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  marineCrewMember MarineCrewMember @relation(fields:[marineCrewMemberId],references:[id],onDelete:Restrict)
+  @@index([marineCrewMemberId,documentType,status])
 }
 
 model MarineAssetDocument {
