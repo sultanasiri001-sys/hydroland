@@ -162,6 +162,34 @@ export class MarineOperationsService{
    return {id:row.id,status:'REMOVED' as const,revision:row.revision,preservedHistory:true,operationalReady:false};
   });
  }
+ private crewDocumentBundle(member:{documents:Array<{documentType:string;storageKey:string|null;expiresAt:Date|null}>},now=new Date()){
+  const expected=['CREW_LICENSE','QUALIFICATION','CONTRACT'];
+  for(const kind of expected){
+   if(!member.documents.some(d=>d.documentType===kind&&Boolean(d.storageKey)&&(!d.expiresAt||d.expiresAt>now)))
+    throw new ConflictException('Required crew document is missing or expired: '+kind);
+  }
+ }
+ async submitBoatCrewForReview(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input as Record<string,unknown>).some(k=>k!=='expectedRevision')||
+   !Number.isInteger((input as Record<string,unknown>).expectedRevision))
+   throw new BadRequestException('Current crew revision required.');
+  return this.db.serializable(async tx=>{
+   const asset=await this.requireBoatOwner(tx,actor,assetId,true);
+   if(asset.status==='RETIRED'||asset.status==='OUT_OF_SERVICE')throw new ConflictException('Boat cannot submit crew for review.');
+   const reviewingAsset=await tx.marineAsset.findUniqueOrThrow({where:{id:assetId},select:{reviewCenterId:true}});
+   if(!reviewingAsset.reviewCenterId)throw new ConflictException('Select an affiliated review center first.');
+   await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId},include:{documents:true}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status)||member.revision!==(input as Record<string,unknown>).expectedRevision)
+    throw new ConflictException('Crew draft changed. Refresh before submitting.');
+   this.crewDocumentBundle(member);
+   const updated=await tx.marineCrewMember.update({where:{id:memberId},data:{status:'CENTER_PENDING',reviewNote:null,
+    centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null,revision:{increment:1}}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_SUBMITTED',resource:'MarineCrewMember',resourceId:memberId,
+    metadata:{marineAssetId:assetId,reviewCenterId:reviewingAsset.reviewCenterId,revision:updated.revision,operationalReady:false}},tx);
+   return{id:memberId,status:updated.status,revision:updated.revision,operationalReady:false};
+  });
+ }
  async addBoatCrewDocument(actor:string,assetId:string,memberId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew document.');
   const body=input as Record<string,unknown>;
