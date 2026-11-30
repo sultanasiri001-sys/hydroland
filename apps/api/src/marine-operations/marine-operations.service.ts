@@ -301,7 +301,7 @@ export class MarineOperationsService{
   if(!operator||operator.status!=='ACTIVE')throw new ForbiddenException('Marine operator not active.');
   if(!member.centerReviewedBy||!member.marineAsset.reviewCenterId)
    throw new ForbiddenException('Independent center review required.');
-  const center=await tx.organization.findUnique({where:{id:member.marineAsset.reviewCenterId},select:{ownerId:true,status:true,kind:true}});
+  const center=await tx.organization.findUnique({where:{id:member.marineAsset.reviewCenterId},select:{id:true,ownerId:true,status:true,kind:true}});
   if(!center||center.status!=='ACTIVE'||center.kind!=='DIVE_CENTER'||center.ownerId!==member.centerReviewedBy)
    throw new ForbiddenException('Center review authority expired.');
   await this.requireCrewCenterReviewer(tx,member.centerReviewedBy,center.id,operator.ownerId);
