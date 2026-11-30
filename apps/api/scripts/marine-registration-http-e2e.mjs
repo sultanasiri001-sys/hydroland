@@ -65,6 +65,47 @@ try{
  await db.$executeRawUnsafe(`CREATE FUNCTION "${trigger}"() RETURNS trigger AS $$ BEGIN IF NEW."action"='MARINE_REGISTRATION_CORRECTED' AND NEW."resourceId"='${fail.id}' THEN RAISE EXCEPTION 'synthetic registration audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
  await db.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION "${trigger}"()`);triggerInstalled=true;
  assert.equal((await call(owner,path(fail.id),'POST',data(failureView,'ROLLBACK-NEW-'+suffix))).status,500);assert.deepEqual(await state(fail.id),failureBefore);assert.equal((await audit(fail.id)).length,0);pass('audit failure rolls back number, document status and readiness snapshot together');
+
+ // F02 owner-retirement acceptance: live Nest/HTTP/PostgreSQL with synthetic-only records.
+ const vesselOwner=await actor('boat-retirement-owner','BOAT_OWNER');
+ const vesselOrg=await db.organization.create({data:{displayName:'Synthetic boat retirement '+suffix,kind:'MARINE_OPERATOR',status:'ACTIVE',ownerId:vesselOwner.id}});organizations.push(vesselOrg.id);
+ const vesselMember=await db.organizationMember.create({data:{organizationId:vesselOrg.id,accountId:vesselOwner.id,role:'OWNER',status:'ACTIVE'}});
+ const boat=await asset(vesselOrg,'RETIRE-DRAFT');
+ const retained=await db.marineAssetDocument.create({data:{marineAssetId:boat.id,documentType:'REGISTRATION',referenceNumber:'SYNTHETIC-DRAFT-FILE',status:'RETURNED'}});
+ const retirePath='marine-operations/assets/'+boat.id+'/retire';
+ const initial=await state(boat.id);
+ assert.equal((await call(null,retirePath,'POST')).status,401);
+ assert.equal((await call(other,retirePath,'POST')).status,403);
+ assert.equal((await call(staff,retirePath,'POST')).status,403);
+ assert.deepEqual(await state(boat.id),initial);
+ pass('F02 draft retirement rejects anonymous and unrelated accounts without writes');
+ await db.organizationMember.update({where:{id:vesselMember.id},data:{status:'SUSPENDED'}});
+ assert.equal((await call(vesselOwner,retirePath,'POST')).status,403);
+ await db.organizationMember.update({where:{id:vesselMember.id},data:{status:'ACTIVE'}});
+ assert.deepEqual(await state(boat.id),initial);
+ pass('F02 draft retirement checks currently active owner membership');
+ const live=await asset(vesselOrg,'RETIRE-ACTIVE','ACTIVE');
+ assert.equal((await call(vesselOwner,'marine-operations/assets/'+live.id+'/retire','POST')).status,409);
+ const linked=await asset(vesselOrg,'RETIRE-LINKED');
+ const linkedResource=await db.calendarResource.create({data:{name:'Synthetic boat linked '+suffix,type:'BOAT'}});
+ await db.marineAsset.update({where:{id:linked.id},data:{calendarResourceId:linkedResource.id}});
+ assert.equal((await call(vesselOwner,'marine-operations/assets/'+linked.id+'/retire','POST')).status,409);
+ await db.marineAsset.update({where:{id:linked.id},data:{calendarResourceId:null}});
+ await db.calendarResource.delete({where:{id:linkedResource.id}});
+ pass('F02 active and calendar-linked boats cannot be retired');
+ const retired=await ok(vesselOwner,retirePath,'POST');
+ assert.equal(retired.status,'RETIRED');assert.equal(retired.preservedHistory,true);
+ const archived=await state(boat.id);
+ assert.equal(archived.asset.status,'RETIRED');
+ assert.deepEqual(archived.documents,initial.documents);
+ assert.deepEqual(archived.readiness,initial.readiness);
+ assert.equal((await db.auditEvent.count({where:{resource:'MarineAsset',resourceId:boat.id,action:'MARINE_DRAFT_ASSET_RETIRED'}})),1);
+ assert.equal((await call(vesselOwner,retirePath,'POST')).status,409);
+ assert.equal((await call(vesselOwner,'marine-operations/assets/'+boat.id+'/documents','POST',{documentType:'REGISTRATION'})).status,409);
+ assert.equal((await call(owner,'marine-operations/admin/assets/'+boat.id+'/status','POST',{status:'ACTIVE'})).status,409);
+ assert.equal((await db.marineAssetDocument.findUnique({where:{id:retained.id}})).referenceNumber,'SYNTHETIC-DRAFT-FILE');
+ pass('F02 retirement commits one audit receipt and preserves document bytes/metadata and blocks future writes');
+
  console.log(`All ${checks} marine registration HTTP/PostgreSQL groups passed.`);
 }finally{
  if(triggerInstalled)await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "AuditEvent"`);await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${trigger}"()`);
