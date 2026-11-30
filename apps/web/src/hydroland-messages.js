@@ -72,7 +72,7 @@
 
   const auth=()=>window.HydrolandAuth;
   const toast=message=>{const t=document.getElementById('toast');if(!t)return;uiLocale.setMessage(t, message);t.classList.add('visible');setTimeout(()=>t.classList.remove('visible'),2200)};
-  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0};
+  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0,listRevision:0};
   const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw Object.assign(new Error(body?.message||`HTTP_${response.status}`),{status:response.status});return body};
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const me=()=>window.HydrolandProfileData?.profile?.id||null;
@@ -173,8 +173,25 @@
     }catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر تحميل الرسائل الأقدم؛ حاول مجددًا')))}
     finally{if(active(revision)){state.historyLoading=false;const current=state.dialog.querySelector('[data-load-older-messages]');if(current)current.disabled=false}}
   }
-  const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await request('/messages/conversations');updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(error.message!=='AUTH_CHANGED')status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
-  const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await request('/messages/conversations');updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
+  // A list-level authorization denial invalidates all cached conversation data.
+  // Fence concurrent replies so an older response cannot repopulate a denied view.
+  async function requestConversationList(){
+    const revision=++state.listRevision,session=state.session;
+    const current=()=>revision===state.listRevision&&session===state.session&&auth()?.isAuthenticated?.();
+    try{
+      const list=await request('/messages/conversations');
+      if(!current())throw new Error('LIST_SUPERSEDED');
+      return list;
+    }catch(error){
+      if(current()&&[401,403].includes(error.status)){
+        resetConversation();state.conversations=[];
+        if(state.dialog)renderList();updateMessageIndicators(0);
+      }
+      throw error;
+    }
+  }
+  const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await requestConversationList();updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(!['AUTH_CHANGED','LIST_SUPERSEDED'].includes(error.message))status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
+  const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await requestConversationList();updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
       void refreshAudioPolicy();renderList();
       const conversation=state.current,revision=state.navigation;
       if(conversation&&!state.historyLoading){
