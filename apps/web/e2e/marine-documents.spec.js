@@ -118,7 +118,7 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   const profile={id:'boat-crew-owner',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'boat-crew-role',role:'BOAT_OWNER',status:'ACTIVE'}],person:{firstName:'Boat',lastName:'Owner',phone:null,professional:null}};
   const membership={id:'boat-crew-member',organizationId:'boat-crew-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'boat-crew-org',displayName:'مشغل قوارب تجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
   const boat={id:'boat-crew-asset',organizationId:membership.organizationId,name:'قارب طاقم تجريبي',assetType:'DIVE_BOAT',status:'DRAFT',documents:[],maintenance:[],updatedAt:new Date().toISOString()};
-  const crew=[];let registered=0,documentUploads=0,crewPdfUploads=0;
+  const crew=[];let registered=0,documentUploads=0,crewPdfUploads=0,corrected=0,removed=0;
   await page.route(/\/api\/v1\/me$/,route=>json(route,profile));
   await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
   await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
@@ -132,6 +132,15 @@ test('boat owner registers an existing crew account as an unapproved draft witho
     expect(route.request().postDataJSON()).toEqual({email:'crew@example.invalid',duty:'CAPTAIN'});
     registered++;const row={id:'crew-draft-one',marineAssetId:boat.id,duty:'CAPTAIN',status:'DRAFT',revision:1,operationalReady:false,documents:[]};
     crew.push(row);return json(route,row,201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one$/,route=>{
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().postDataJSON()).toEqual({duty:'ENGINEER',expectedRevision:1});
+    corrected++;Object.assign(crew[0],{duty:'ENGINEER',revision:2,status:'DRAFT'});return json(route,{id:crew[0].id,duty:'ENGINEER',revision:2,status:'DRAFT',operationalReady:false});
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one\/remove$/,route=>{
+    expect(route.request().method()).toBe('POST');expect(route.request().postDataJSON()).toEqual({expectedRevision:2});
+    removed++;Object.assign(crew[0],{revision:3,status:'REMOVED'});return json(route,{id:crew[0].id,revision:3,status:'REMOVED',operationalReady:false,preservedHistory:true});
   });
   await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/documents$/,route=>{
     documentUploads++;return json(route,{message:'unexpected document upload'},400);
@@ -175,4 +184,18 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   expect(crew[0].status).toBe('DRAFT');
   expect(crew[0].operationalReady).toBe(false);
   expect(documentUploads).toBe(0);
+  await crewCard.locator('[data-crew-correct] select[name="duty"]').selectOption('ENGINEER');
+  await crewCard.getByRole('button',{name:'حفظ التعديل'}).click();
+  await expect.poll(()=>corrected).toBe(1);
+  await expect(crewCard).toContainText('ENGINEER');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await crewCard.getByRole('button',{name:'إزالة عضو الطاقم'}).click();
+  expect(removed).toBe(0);
+  page.once('dialog',dialog=>dialog.accept());
+  await crewCard.getByRole('button',{name:'إزالة عضو الطاقم'}).click();
+  await expect.poll(()=>removed).toBe(1);
+  await expect(crewCard).toContainText('REMOVED');
+  await expect(crewCard).toContainText('captain.pdf');
+  await expect(crewCard.locator('[data-crew-correct]')).toHaveCount(0);
+  expect(crew[0].operationalReady).toBe(false);
 });
