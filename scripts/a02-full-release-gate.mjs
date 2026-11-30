@@ -5,7 +5,7 @@ import {bindReleaseSource} from './a02-release-source-binding.mjs';
 import {createGitHubReader, waitForPushRunsToSettle, collectReleaseEvidence, summarizeCollection} from './a02-release-collector.mjs';
 
 export const REPOSITORY = 'sultanasiri001-sys/hydroland';
-export const INVENTORY_DIGEST = '175ffdcffa1a99d04c84ab76f22ee7098f7ad690669bf55ba1112779c2ac1a42';
+export const INVENTORY_DIGEST = 'c7f30fd0e9155d437c622e207ab8ddc9f9b1dfa53122c1ec06b7a9f04a005429';
 const WORKFLOW = '.github/workflows/a02-release-collector.yml';
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const blocked = reason => ({status:'BLOCKED', productionAuthorized:false, reasons:[reason]});
@@ -29,14 +29,14 @@ export async function runFullGate(env, {bind, settle, collect, finalHead} = {}) 
   if (context.status !== 'PASS') return context;
   const binding = await bind(context.commit, INVENTORY_DIGEST);
   if (binding?.status !== 'PASS' || binding.commit !== context.commit
-      || binding.inventoryDigest !== INVENTORY_DIGEST || binding.policy?.required?.length !== 28)
+      || binding.inventoryDigest !== INVENTORY_DIGEST || binding.policy?.required?.length !== 29)
     return blocked('SOURCE_BINDING_FAILED');
   if (context.mode === 'PR_SOURCE_CONTRACT') return {status:'PASS', scope:'PR_SOURCE_CONTRACT_ONLY', productionAuthorized:false, commit:context.commit};
   const settled = await settle(binding.policy, context.commit, context.runId);
   if (settled?.status !== 'SETTLED') return blocked('MAIN_RUNS_NOT_SETTLED');
   const result = await collect(binding.policy, context.commit);
   if (result?.collection?.status !== 'COMPLETE' || result?.evaluation?.status !== 'PASS'
-      || result.evaluation.commit !== context.commit || result.evaluation.gates?.length !== 28
+      || result.evaluation.commit !== context.commit || result.evaluation.gates?.length !== 29
       || !result.evaluation.gates.every(gate => gate.status === 'PASS')) return {...blocked('FULL_POLICY_NOT_SATISFIED'), evidence:result ? summarizeCollection(result) : null};
   if (await finalHead() !== context.commit) return blocked('HEAD_CHANGED_AFTER_COLLECTION');
   return {status:'PASS', scope:'FULL_MAIN_PUSH_CI_POLICY', productionAuthorized:false,
