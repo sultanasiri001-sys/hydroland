@@ -146,14 +146,14 @@
     return 'unknown';
   }
 
-  function documentRecord(doc, assetId, now) {
+  function documentRecord(doc, assetId, now, readOnly=false) {
     const status = documentState(doc, now);
     return uiLocale.html`<div class="hl-marine-record">
       <p>${esc(doc.referenceNumber || uiLocale.t('بدون مرجع'))} · ${esc(fmtDate(doc.expiresAt))}${doc.originalName ? ' · '+esc(doc.originalName) : ''}</p>
       <p>${uiLocale.label(statusNames[doc.status] || doc.status)}${status === 'expired' || status === 'incomplete' ? ' · '+uiLocale.label(slotLabels[status]) : ''}</p>
       ${doc.reviewNote ? uiLocale.html`<p>${esc(doc.reviewNote)}</p>` : ''}
       ${doc.hasFile ? uiLocale.html`<button type="button" data-marine-doc-access="${esc(doc.id)}" data-marine-asset-id="${esc(assetId)}">عرض الملف</button>` : ''}
-      ${correctionForm(doc)}
+      ${readOnly ? '' : correctionForm(doc)}
     </div>`;
   }
 
@@ -176,7 +176,7 @@
     return uiLocale.html`<section class="hl-marine-slot" data-document-slot="${esc(type)}">
       <div class="hl-marine-row"><h5>${uiLocale.label(docName(type))}</h5>
         <span class="hl-marine-badge" data-document-state="${status}">${uiLocale.label(slotLabels[status])}</span></div>
-      ${records.map(doc => documentRecord(doc, asset.id, now)).join('')}
+      ${records.map(doc => documentRecord(doc, asset.id, now, asset.status==='RETIRED')).join('')}
       ${asset.status==='RETIRED' ? '' : records.some(canCorrect) ? '' : uploadForm(type, records.length > 0)}
     </section>`;
   }
