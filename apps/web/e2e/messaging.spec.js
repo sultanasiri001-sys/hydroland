@@ -358,3 +358,44 @@ test('a disjoint latest page keeps the expanded history until the reader chooses
   }
   expect(await items.evaluateAll(rows=>new Set(rows.map(row=>row.dataset.messageId)).size)).toBe(602);
 });
+
+
+for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  const gate=deferred();
+  let started=0;
+  const listPattern=/\/api\/v1\/messages\/conversations$/;
+  const delayedList=async route=>{
+    started++;
+    const stale=[
+      {id:'history-a',title:'Long conversation',participants:[],latestMessage:{kind:'TEXT',body:'STALE PRIVATE PREVIEW'}},
+      {id:'history-b',title:'Other conversation',participants:[]}
+    ];
+    await gate.promise;
+    return json(route,stale);
+  };
+  await page.route(listPattern,delayedList);
+  await page.evaluate(()=>{window.staleListDone=window.HydrolandMessages.reload()});
+  await expect.poll(()=>started).toBe(1);
+  const threadPattern=/\/api\/v1\/messages\/conversations\/history-a$/;
+  const deniedThread=route=>json(route,{message:'Conversation unavailable'},denial);
+  await page.route(threadPattern,deniedThread);
+  await select('history-a');
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+  gate.resolve();
+  await page.evaluate(()=>window.staleListDone);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await page.unroute(listPattern,delayedList);
+  await page.unroute(threadPattern,deniedThread);
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+});
