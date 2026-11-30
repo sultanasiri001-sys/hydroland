@@ -285,6 +285,7 @@ export class MarineOperationsService{
   return {outcome,note,revision:Number(body.expectedRevision)};
  }
  private async crewIndependent(tx:Prisma.TransactionClient,actor:string,others:string[]){
+  if(others.includes(actor))throw new ForbiddenException('A reviewer cannot review their own application or earlier decision.');
   const ids=[...new Set([actor,...others])];
   const people=await tx.account.findMany({where:{id:{in:ids},status:'ACTIVE'},select:{id:true,personId:true}});
   const reviewer=people.find(p=>p.id===actor);
