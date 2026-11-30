@@ -137,7 +137,8 @@ export class MarineOperationsService{
    if(member.duty===body.duty)throw new ConflictException('No draft correction was supplied.');
    const row=await tx.marineCrewMember.update({where:{id:memberId},data:{duty:String(body.duty),status:'DRAFT',revision:{increment:1},
     reviewNote:null,centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null}});
-   await tx.marineCrewDocument.updateMany({where:{marineCrewMemberId:memberId},data:{status:'PENDING'}});
+   // A changed duty invalidates old license/qualification evidence even when PDF bytes remain retained.
+   await tx.marineCrewDocument.updateMany({where:{marineCrewMemberId:memberId},data:{status:'STALE'}});
    await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_CORRECTED',resource:'MarineCrewMember',resourceId:memberId,
     metadata:{marineAssetId:assetId,previousDuty:member.duty,duty:row.duty,revision:row.revision}},tx);
    return {id:row.id,revision:row.revision,duty:row.duty,status:'DRAFT' as const,operationalReady:false};
@@ -162,11 +163,12 @@ export class MarineOperationsService{
    return {id:row.id,status:'REMOVED' as const,revision:row.revision,preservedHistory:true,operationalReady:false};
   });
  }
- private crewDocumentBundle(member:{documents:Array<{documentType:string;storageKey:string|null;expiresAt:Date|null}>},now=new Date()){
+ private crewDocumentBundle(member:{documents:Array<{documentType:string;storageKey:string|null;expiresAt:Date|null;status:string;createdAt:Date;id:string}>},now=new Date()){
   const expected=['CREW_LICENSE','QUALIFICATION','CONTRACT'];
   for(const kind of expected){
-   if(!member.documents.some(d=>d.documentType===kind&&Boolean(d.storageKey)&&(!d.expiresAt||d.expiresAt>now)))
-    throw new ConflictException('Required crew document is missing or expired: '+kind);
+   const recent=member.documents.filter(d=>d.documentType===kind).sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()||b.id.localeCompare(a.id))[0];
+   if(!recent||recent.status!=='PENDING'||!recent.storageKey||(recent.expiresAt&&recent.expiresAt<=now))
+    throw new ConflictException('Current crew document is missing, stale or expired: '+kind);
   }
  }
  async submitBoatCrewForReview(actor:string,assetId:string,memberId:string,input:unknown){
