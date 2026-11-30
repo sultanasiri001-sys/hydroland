@@ -40,8 +40,9 @@ export class MarineOperationsService{
   return member;
  }
  private async requireOwnedAsset(accountId:string,marineAssetId:string,write=false,tx:Prisma.TransactionClient=this.db){
-  const asset=await tx.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true,organizationId:true}});
+  const asset=await tx.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true,organizationId:true,status:true}});
   if(!asset)throw new NotFoundException('Marine asset not found.');
+  if(write&&asset.status==='RETIRED')throw new ConflictException('Retired marine assets are read-only.');
   await this.requireMember(accountId,asset.organizationId,write,tx);
   return asset;
  }
@@ -68,6 +69,28 @@ export class MarineOperationsService{
   return this.db.serializable(async tx=>{
    await this.requireMember(accountId,input.organizationId,true,tx);
    return this.createAsset(input,tx);
+  });
+ }
+ async retireOwnedDraftAsset(actor:string,id:string){
+  return this.db.serializable(async tx=>{
+   const asset=await tx.marineAsset.findUnique({where:{id},select:{id:true,organizationId:true,status:true,calendarResourceId:true}});
+   if(!asset)throw new NotFoundException('Marine asset not found.');
+   const [org,ownerRole]=await Promise.all([
+    tx.organization.findUnique({where:{id:asset.organizationId},select:{kind:true,status:true,ownerId:true}}),
+    tx.roleAssignment.findFirst({where:{accountId:actor,role:'BOAT_OWNER',status:'ACTIVE',account:{status:'ACTIVE'}},select:{id:true}})
+   ]);
+   if(!ownerRole||!org||org.kind!=='MARINE_OPERATOR'||org.status!=='ACTIVE'||org.ownerId!==actor)
+    throw new ForbiddenException('Active marine operator ownership required.');
+   await this.requireMember(actor,asset.organizationId,true,tx);
+   if(asset.status!=='DRAFT'||asset.calendarResourceId)
+    throw new ConflictException('Only an unlinked draft boat can be retired by its owner.');
+   if(await tx.trip.count({where:{marineAssetId:id}}))
+    throw new ConflictException('A boat with trip history cannot be retired through the draft action.');
+   const updated=await tx.marineAsset.updateMany({where:{id,status:'DRAFT',calendarResourceId:null},data:{status:'RETIRED'}});
+   if(updated.count!==1)throw new ConflictException('Marine asset changed. Refresh and retry.');
+   await this.audit.record({actorId:actor,action:'MARINE_DRAFT_ASSET_RETIRED',resource:'MarineAsset',resourceId:id,
+    metadata:{organizationId:asset.organizationId,previousStatus:'DRAFT',status:'RETIRED',preservedHistory:true}},tx);
+   return {assetId:id,status:'RETIRED' as const,preservedHistory:true};
   });
  }
  async listMine(accountId:string){
@@ -317,6 +340,7 @@ export class MarineOperationsService{
   if(!['ACTIVE','SUSPENDED','OUT_OF_SERVICE'].includes(status))throw new BadRequestException('Invalid marine asset status decision.');
   const asset=await this.db.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true}});
   if(!asset)throw new NotFoundException('Marine asset not found.');
+  if(await this.db.marineAsset.count({where:{id:marineAssetId,status:'RETIRED'}}))throw new ConflictException('Retired marine assets cannot be reactivated.');
   if(status==='ACTIVE'){
    const readiness=await this.evaluateReadiness(marineAssetId);
    const blockers=readiness.reasonCodes.filter(code=>code!=='ASSET_NOT_ACTIVE'&&code!=='CALENDAR_RESOURCE_NOT_LINKED');
