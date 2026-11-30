@@ -73,7 +73,7 @@
 
   const auth=()=>window.HydrolandAuth;
   const toast=message=>{const t=document.getElementById('toast');if(!t)return;uiLocale.setMessage(t, message);t.classList.add('visible');setTimeout(()=>t.classList.remove('visible'),2200)};
-  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0,listRevision:0};
+  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0,listRevision:0,lastAuthorizedListRevision:0};
   const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw Object.assign(new Error(body?.message||`HTTP_${response.status}`),{status:response.status});return body};
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const me=()=>window.HydrolandProfileData?.profile?.id||null;
@@ -193,13 +193,15 @@
   // Fence concurrent replies so an older response cannot repopulate a denied view.
   async function requestConversationList(){
     const revision=++state.listRevision,session=state.session;
-    const current=()=>revision===state.listRevision&&session===state.session&&auth()?.isAuthenticated?.();
+    const sameSession=()=>session===state.session&&auth()?.isAuthenticated?.();
     try{
       const list=await request('/messages/conversations');
-      if(!current())throw new Error('LIST_SUPERSEDED');
+      if(!sameSession()||revision!==state.listRevision)throw new Error('LIST_SUPERSEDED');
+      state.lastAuthorizedListRevision=revision;
       return list;
     }catch(error){
-      if(current()&&[401,403].includes(error.status)){
+      // A pending request or a transient failure cannot renew permission to display the cache.
+      if(sameSession()&&revision>state.lastAuthorizedListRevision&&[401,403].includes(error.status)){
         resetConversation();state.conversations=[];
         if(state.dialog)renderList();updateMessageIndicators(0);
       }
@@ -308,4 +310,3 @@
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()});setInterval(()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()},60000);
   window.HydrolandMessages={open,reload:load,openConversation,refreshIndicators:refreshMessageIndicators,refreshAudioPolicy};
 })();
-
