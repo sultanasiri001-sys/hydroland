@@ -399,3 +399,75 @@ for(const denial of [403,404])test('thread denial fences a pending stale list re
   await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
   await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
 });
+
+
+for(const denial of [401,403])test('list denial fences another list already pending at denial ('+denial+')',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(2);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  const stale=[
+    {id:'history-a',title:'Long conversation',participants:[],latestMessage:{kind:'TEXT',body:'STALE PRIVATE PREVIEW'}},
+    {id:'history-b',title:'Other conversation',participants:[]}
+  ];
+  const listPattern=/\/api\/v1\/messages\/conversations$/;
+  const gates=[deferred(),deferred()];
+  let started=0;
+  const concurrentList=async route=>{
+    const index=started++;
+    if(index>1)return json(route,{message:'Unexpected concurrent list'},503);
+    await gates[index].promise;
+    return index===0?json(route,{message:'List unavailable'},denial):json(route,stale);
+  };
+  // The real auth client may consume a 401 while refreshing the session.
+  // Inject that status at the message-client response boundary to exercise its
+  // fail-closed behavior separately; 403 exercises the intercepted HTTP path.
+  if(denial===401){
+    await page.evaluate(stale=>{
+      const original=window.HydrolandAuth.authorizedFetch;
+      window.__listBoundary={original,release:[]};
+      window.HydrolandAuth.authorizedFetch=(path,...args)=>{
+        if(path!=='/messages/conversations')return original(path,...args);
+        const index=window.__listBoundary.release.length;
+        if(index>1)return Promise.resolve(new Response('{}',{status:503}));
+        return new Promise(resolve=>{
+          window.__listBoundary.release.push(()=>resolve(new Response(JSON.stringify(index===0?{message:'List unavailable'}:stale),{status:index===0?401:200})));
+        });
+      };
+    },stale);
+  }else await page.route(listPattern,concurrentList);
+  const startedCount=()=>denial===401?page.evaluate(()=>window.__listBoundary.release.length):started;
+  const release=async index=>{
+    if(denial===401)await page.evaluate(i=>window.__listBoundary.release[i](),index);
+    else gates[index].resolve();
+  };
+  try{
+    await page.evaluate(()=>{window.firstDeniedList=window.HydrolandMessages.reload()});
+    await expect.poll(startedCount).toBe(1);
+    await page.evaluate(()=>{window.secondPendingList=window.HydrolandMessages.reload()});
+    await expect.poll(startedCount).toBe(2);
+    await release(0);
+    await page.evaluate(()=>window.firstDeniedList);
+    await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+    await release(1);
+    await page.evaluate(()=>window.secondPendingList);
+    await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+    await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  }finally{
+    if(denial===401)await page.evaluate(()=>{
+      window.__listBoundary.release.forEach(resolve=>resolve());
+      window.HydrolandAuth.authorizedFetch=window.__listBoundary.original;
+    });
+    else{
+      gates.forEach(gate=>gate.resolve());
+      await page.unroute(listPattern,concurrentList);
+    }
+  }
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+});
