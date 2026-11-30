@@ -98,7 +98,19 @@ export class InstructorDocumentsService {
         },
         orderBy: { createdAt: 'asc' },
       });
-      return { records };
+      // Own submissions may have reached this center, but cannot be reviewed
+      // by their uploader. Report a count to explain an otherwise empty queue;
+      // never expose file content or grant review permissions for those records.
+      const ownPendingCount = view === 'center'
+        ? await tx.instructorDocument.count({
+            where: {
+              accountId: actor,
+              status: 'CENTER_PENDING',
+              center: { kind: 'DIVE_CENTER', status: 'ACTIVE', ownerId: actor },
+            },
+          })
+        : 0;
+      return { records, ownPendingCount };
     });
   }
 
