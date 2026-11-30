@@ -218,7 +218,7 @@
   }
   function crewMemberCard(asset,member){
     return uiLocale.html`<article class="hl-marine-asset" data-crew-member-card="${esc(member.id)}">
-      <strong>${esc(member.duty)} · ${esc(member.status)}</strong>
+      <strong>${esc(member.memberName||member.memberEmail||member.id)} · ${esc(member.duty)} · ${esc(member.status)}</strong><p class="hl-marine-note">${esc(member.memberEmail||'')}${member.memberPhone?' · '+esc(member.memberPhone):''}</p>
       <p class="hl-marine-note">${uiLocale.label('بانتظار استكمال المستندات والمراجعة')}</p>
       <div class="hl-marine-slots">${Object.keys(crewDocNames).map(type=>crewDocumentSlot(asset,member,type)).join('')}</div>
     </article>`;
