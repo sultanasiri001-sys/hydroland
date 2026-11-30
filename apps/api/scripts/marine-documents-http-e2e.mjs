@@ -101,6 +101,38 @@ try{
  await decide(adminToken,'admin',await pending(adminToken,'admin',second.id),'REJECTED','Document is invalid');
  const rejected=(await ok(ownerToken,'assets/mine')).find(a=>a.id===assetId).documents.find(d=>d.id===second.id);
  assert.equal(rejected.status,'REJECTED');assert.equal(rejected.reviewNote,'Document is invalid');
+
+ // One independent private PDF upload per required boat slot. No real records or credentials.
+ const required=['REGISTRATION','NAVIGATION_LICENSE','OPERATING_LICENSE','SAFETY_CERTIFICATE','PERIODIC_INSPECTION','COMMUNICATIONS_LICENSE'];
+ const firstVerified=await ownerRead();
+ assert.equal(firstVerified.documentType,'REGISTRATION');
+ for(const kind of required.slice(1)){
+  const pdf=reviewFixture.file();
+  const item=await ok(ownerToken,'assets/'+assetId+'/documents','POST',{
+   documentType:kind,referenceNumber:'SYNTHETIC-'+kind,expiresAt:'2099-12-31',...pdf
+  });
+  assert.equal(item.hasFile,true);
+  const ownerAccess=await ok(ownerToken,'assets/'+assetId+'/documents/'+item.id+'/access');
+  const stored=Buffer.from(await (await fetch(ownerAccess.url)).arrayBuffer());
+  assert.deepEqual(stored,Buffer.from(pdf.base64,'base64'),'PDF bytes must persist per slot: '+kind);
+  const centerRow=await pending(otherToken,'center',item.id);
+  assert(centerRow);
+  await decide(otherToken,'center',centerRow,'FORWARD');
+  const opsRow=await pending(reviewerToken,'operations',item.id);
+  assert.equal(opsRow.status,'OPERATIONS_PENDING');
+  await decide(reviewerToken,'operations',opsRow,'RECOMMEND','Synthetic checked current PDF '+kind);
+  const adminRow=await pending(adminToken,'admin',item.id);
+  assert.equal(adminRow.status,'PLATFORM_PENDING');
+  const approval=await decide(adminToken,'admin',adminRow,'VERIFIED','Synthetic document decision only');
+  assert.equal(approval.status,'VERIFIED');
+ }
+ const allAssets=await ok(ownerToken,'assets/mine');
+ const sixDocs=allAssets.find(asset=>asset.id===assetId);
+ const verifiedTypes=new Set(sixDocs.documents.filter(doc=>doc.status==='VERIFIED').map(doc=>doc.documentType));
+ assert.deepEqual([...verifiedTypes].sort(),[...required].sort());
+ assert.equal(sixDocs.status,'DRAFT','Six verified synthetic documents never activate the boat automatically');
+ console.log('SIX PDF acceptance: independent upload, private readback and center -> operations -> platform stages for every required boat slot.');
+
  response=await fetch(base+`/marine-operations/assets/${assetId}/documents/${docId}`,{method:'PATCH',headers:headers(ownerToken),body:JSON.stringify({referenceNumber:'EDIT-AFTER-VERIFY'})});if(response.status!==400)throw new Error(`Verified document edit expected 400, got ${response.status}`);
  const mine=await expectOk(await fetch(base+'/marine-operations/assets/mine',{headers:headers(ownerToken)}));const persisted=mine.find(x=>x.id===assetId)?.documents?.find(x=>x.id===docId);if(!persisted||persisted.status!=='VERIFIED'||persisted.referenceNumber!=='REG-E2E-7788')throw new Error('Verified marine document missing from owner asset view');
  const otherMine=await expectOk(await fetch(base+'/marine-operations/assets/mine',{headers:headers(otherToken)}));if(otherMine.length)throw new Error('Unrelated account can see marine assets');
