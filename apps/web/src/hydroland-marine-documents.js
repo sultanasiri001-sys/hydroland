@@ -128,7 +128,7 @@
   <header class="hl-marine-head"><div><small>MARINE BROKERAGE DOCUMENTS · الوساطة البحرية</small><h3>الوثائق والتراخيص البحرية</h3><p class="hl-marine-note">إدارة وثائق التسجيل ورخصة الملاحة والسلامة والصيانة. ترفع الملفات إلى تخزين خاص وتُتاح للمصرح لهم فقط.</p></div><button type="button" data-marine-refresh>تحديث</button></header><div data-marine-content></div>`);
   host.insertAdjacentElement('afterend',panel);
   const content=panel.querySelector('[data-marine-content]');
-  const state={role:'diver',memberships:[],assets:[],pending:[],centers:[],crew:{}};
+  const state={role:'diver',memberships:[],assets:[],pending:[],pendingCrew:[],centers:[],crew:{}};
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const request=async(path,options={})=>{const response=await window.HydrolandAuth.authorizedFetch(path,options);const body=await response.json().catch(()=>null);if(!response.ok)throw new Error(body?.message||`HTTP ${response.status}`);return body};
   const documentNames={
@@ -284,6 +284,22 @@
 
   function renderBoat(){const orgOptions=state.memberships.map(m=>uiLocale.html`<option value="${esc(m.organization.id)}">${esc(m.organization.displayName)}</option>`).join('');uiLocale.setHTML(content, uiLocale.html`<div class="hl-marine-grid"><form class="hl-marine-card hl-marine-form" data-marine-asset-form><h4>إضافة قارب / أصل بحري</h4><label>الجهة<select name="organizationId" required>${orgOptions}</select></label><label>الاسم<input name="name" required maxlength="120"></label><label>النوع<select name="assetType"><option>DIVE_BOAT</option><option>YACHT</option><option>RIB</option><option>SUPPORT_VESSEL</option><option>OTHER</option></select></label><label>رقم التسجيل<input name="registrationNumber" maxlength="80"></label><label>رقم الهيكل<input name="hullNumber" maxlength="80" autocapitalize="characters" spellcheck="false"></label><label>سعة الركاب<input name="passengerCapacity" type="number" min="1"></label><button class="primary" type="submit" ${orgOptions?'':'disabled'}>حفظ الأصل البحري</button></form><section class="hl-marine-card"><h4>الأصول والوثائق</h4><div data-marine-assets>${state.assets.length?state.assets.map(renderAsset).join(''):uiLocale.html`<p class="hl-marine-note">لا توجد أصول بحرية مرتبطة بعضويتك بعد.</p>`}</div></section></div>`)}
   let generation=0;
+  function centerCrewReviewPanel(){
+    return uiLocale.html`<section class="hl-marine-card" data-center-crew-review><h4>${uiLocale.label('مراجعة طاقم القوارب')}</h4>
+      ${state.pendingCrew.length?state.pendingCrew.map(member=>uiLocale.html`<article class="hl-marine-asset" data-center-crew-member="${esc(member.id)}">
+        <strong>${esc(member.memberName)} · ${esc(member.duty)} · ${esc(member.boatName)}</strong>
+        ${member.documents.map(doc=>uiLocale.html`<div class="hl-marine-doc">
+          ${esc(crewDocNames[doc.documentType]||doc.documentType)} · ${esc(doc.originalName||'')}
+          ${doc.hasFile?uiLocale.html`<button type="button" data-center-crew-doc-access="${esc(doc.id)}" data-center-crew-member="${esc(member.id)}">${uiLocale.label('عرض المستند')}</button>`:''}
+        </div>`).join('')}
+        <label>${uiLocale.label('سبب مراجعة الطاقم')}<textarea data-center-crew-note maxlength="1000" required></textarea></label>
+        <div class="hl-marine-actions">
+          <button type="button" data-center-crew-action="FORWARD">${uiLocale.label('الموافقة الأولية والإحالة')}</button>
+          <button type="button" data-center-crew-action="RETURN">${uiLocale.label('إعادة الطاقم للتصحيح')}</button>
+        </div>
+      </article>`).join(''):uiLocale.html`<p class="hl-marine-note">${uiLocale.label('لا توجد وثائق بحرية بانتظار المراجعة.')}</p>`}
+    </section>`;
+  }
   function reviewPanel(role){
     const choices={
       center:[['FORWARD','الموافقة والإرسال للعمليات البحرية'],['RETURNED','إعادة للتعديل']],
@@ -307,16 +323,17 @@
     if(!current()){clearView();return}
     try{
       if(role==='boat'||role==='center'){
-        const [memberships,assets,centers,pending]=await Promise.all([request('/organizations/mine'),request('/marine-operations/assets/mine'),
-          request('/marine-operations/review-centers'),role==='center'?request('/marine-operations/center/documents/pending'):[]]);
+        const [memberships,assets,centers,pending,pendingCrew]=await Promise.all([request('/organizations/mine'),request('/marine-operations/assets/mine'),
+          request('/marine-operations/review-centers'),role==='center'?request('/marine-operations/center/documents/pending'):[],
+          role==='center'?request('/marine-operations/center/crew/pending'):[]]);
         if(!current())return;
         state.memberships=(Array.isArray(memberships)?memberships:[]).filter(x=>x.status==='ACTIVE'&&['DIVE_CENTER','MARINE_OPERATOR'].includes(x.organization?.kind));
-        state.assets=assets;state.centers=centers;state.pending=pending;
+        state.assets=assets;state.centers=centers;state.pending=pending;state.pendingCrew=pendingCrew;
         const ownerMarineIds=new Set(state.memberships.filter(x=>x.role==='OWNER'&&x.organization.kind==='MARINE_OPERATOR').map(x=>x.organization.id));
         const registered=await Promise.all(assets.filter(x=>ownerMarineIds.has(x.organizationId)).map(async x=>({id:x.id,rows:await request('/marine-operations/assets/'+encodeURIComponent(x.id)+'/crew')})));
         if(!current())return;
         state.crew=Object.fromEntries(registered.map(x=>[x.id,x.rows]));renderBoat();
-        if(role==='center')uiLocale.insertHTML(content,'afterbegin',reviewPanel('center'));
+        if(role==='center')uiLocale.insertHTML(content,'afterbegin',reviewPanel('center')+centerCrewReviewPanel());
       }else if(role==='admin'||role==='operations'){
         const pending=await request('/marine-operations/'+role+'/documents/pending');
         if(!current())return;
@@ -390,11 +407,21 @@
     }catch(error){if(view===generation)alert(error.message)}finally{button.disabled=false}
   });
   content.addEventListener('click',async event=>{
-    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision],[data-crew-document-access]');if(!button)return;
+    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision],[data-crew-document-access],[data-center-crew-action],[data-center-crew-doc-access]');if(!button)return;
     const view=generation,queue='/marine-operations/'+state.role+'/documents/';
     const card=button.closest('[data-marine-doc]');button.disabled=true;
     try{
-      if(button.dataset.crewDocumentAccess){
+      if(button.hasAttribute('data-center-crew-action')){
+        const card=button.closest('[data-center-crew-member]'),member=state.pendingCrew.find(x=>x.id===card.dataset.centerCrewMember);
+        if(!member)throw new Error('Crew review changed');
+        const note=card.querySelector('[data-center-crew-note]').value.trim();
+        if(!note)throw new Error(uiLocale.t('سبب القرار مطلوب'));
+        await request('/marine-operations/center/crew/'+encodeURIComponent(member.id)+'/decision',{method:'POST',body:JSON.stringify({outcome:button.dataset.centerCrewAction,expectedRevision:member.revision,note})});
+        if(view===generation)await refresh();
+      }else if(button.dataset.centerCrewDocAccess){
+        const path='/marine-operations/center/crew/'+encodeURIComponent(button.dataset.centerCrewMember)+'/documents/'+encodeURIComponent(button.dataset.centerCrewDocAccess)+'/access';
+        const access=await request(path);if(view===generation)window.open(access.url,'_blank','noopener,noreferrer');
+      }else if(button.dataset.crewDocumentAccess){
         const path='/marine-operations/assets/'+encodeURIComponent(button.dataset.crewAsset)+'/crew/'+encodeURIComponent(button.dataset.crewMember)+'/documents/'+encodeURIComponent(button.dataset.crewDocumentAccess)+'/access';
         const access=await request(path);if(view===generation)window.open(access.url,'_blank','noopener,noreferrer');
       }else if(button.dataset.marineDecision){
@@ -412,7 +439,7 @@
   });
   const connect=root=>root.querySelectorAll?.('button').forEach(button=>{if((button.dataset.actionLabel||button.dataset.portalLabel||button.textContent||'').trim()!=='الوثائق والتراخيص'||button.dataset.hlMarineConnected)return;button.dataset.hlMarineConnected='1';button.disabled=false;button.removeAttribute('aria-disabled');button.title='';button.addEventListener('click',()=>open('boat'))});
   const observer=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>{if(node.nodeType===1)connect(node)})));observer.observe(document.body,{childList:true,subtree:true});
-  function clearView(){generation++;panel.removeAttribute('data-operations-review');panel.hidden=true;state.assets=[];state.memberships=[];state.centers=[];state.pending=[];state.crew={};content.replaceChildren()}
+  function clearView(){generation++;panel.removeAttribute('data-operations-review');panel.hidden=true;state.assets=[];state.memberships=[];state.centers=[];state.pending=[];state.pendingCrew=[];state.crew={};content.replaceChildren()}
   document.addEventListener('hydroland:role-changed',event=>{state.role=event.detail?.role;clearView()});
   document.addEventListener('hydroland:session-cleared',clearView);
   document.addEventListener('hydroland:auth-changed',()=>{if(!window.HydrolandAuth?.isAuthenticated?.())clearView()});
