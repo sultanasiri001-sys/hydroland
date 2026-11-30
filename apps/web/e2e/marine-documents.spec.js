@@ -113,3 +113,42 @@ test('boat operator registers marine asset and license attachment, center forwar
   await expect(slot('PERIODIC_INSPECTION').locator('[data-document-state="missing"]')).toHaveText('لم يُرفع');
   await expect(slot('COMMUNICATIONS_LICENSE').locator('[data-document-state="complete"]')).toHaveText('مكتمل');
 });
+
+
+test('owner retires only a draft marine asset through a confirmed action and keeps history read-only',async({page})=>{
+  const profile={id:'draft-owner-e2e',email:'draft.owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'draft-boat-role',role:'BOAT_OWNER',status:'ACTIVE'}],person:{firstName:'Draft',lastName:'Owner',phone:null,professional:null}};
+  const membership={id:'draft-member',organizationId:'draft-operator',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'draft-operator',displayName:'مشغل تجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
+  const doc={id:'draft-license',documentType:'REGISTRATION',referenceNumber:'REG-TEST',expiresAt:null,originalName:'draft.pdf',hasFile:true,status:'RETURNED',reviewRevision:'a'.repeat(64)};
+  const boat={id:'draft-boat',organizationId:membership.organizationId,name:'قارب تجريبي',assetType:'DIVE_BOAT',status:'DRAFT',registrationNumber:'DRAFT-TEST',hullNumber:'DRAFT-HULL',passengerCapacity:4,documents:[doc],maintenance:[],updatedAt:new Date().toISOString()};
+  let retireCalls=0;
+  const authenticated=route=>route.request().headers().authorization==='Bearer draft-owner-access';
+  await page.route(/\/api\/v1\/me$/,route=>authenticated(route)?json(route,profile):json(route,{message:'Unauthorized'},401));
+  await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
+  await page.route(/\/api\/v1\/organizations\/mine$/,route=>json(route,[membership]));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/mine$/,route=>json(route,[boat]));
+  await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/overview\/mine$/,route=>json(route,{generatedAt:new Date().toISOString(),metrics:{activeAssets:0,scheduledTrips:0,openMaintenance:0,confirmedBookings:0}}));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/draft-boat\/retire$/,route=>{
+    expect(authenticated(route)).toBe(true);expect(route.request().method()).toBe('POST');
+    retireCalls++;boat.status='RETIRED';return json(route,{assetId:boat.id,status:'RETIRED',preservedHistory:true});
+  });
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandProfile&&window.HydrolandMarineDocuments));
+  await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','draft-owner-access');sessionStorage.setItem('hl-refresh-token','draft-owner-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
+  await openWorkspaceSwitcher(page);await page.locator('#role-dialog [data-role="boat"]').click();
+  await page.locator('.hl-role-dashboard[data-role="boat"] [data-action-label="المستندات والتراخيص"]').click();
+  const card=page.locator('#hl-marine-documents [data-marine-asset="draft-boat"]');
+  await expect(card.getByRole('button',{name:'إزالة القارب المسودّة'})).toBeVisible();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await card.getByRole('button',{name:'إزالة القارب المسودّة'}).click();
+  expect(retireCalls).toBe(0);await expect(card.getByRole('button',{name:'إزالة القارب المسودّة'})).toBeEnabled();
+  page.once('dialog',dialog=>dialog.accept());
+  await card.getByRole('button',{name:'إزالة القارب المسودّة'}).click();
+  await expect.poll(()=>retireCalls).toBe(1);
+  await expect(card).toContainText('قارب مؤرشف — للعرض فقط');
+  await expect(card.locator('[data-marine-retire]')).toHaveCount(0);
+  await expect(card.locator('[data-marine-doc-form]')).toHaveCount(0);
+  await expect(card.locator('[data-correct-doc]')).toHaveCount(0);
+  await expect(card).toContainText('REG-TEST');
+});
