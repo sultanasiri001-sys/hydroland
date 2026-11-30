@@ -101,7 +101,28 @@
     return dialog;
   };
   const status=text=>{const el=ensureDialog().querySelector('[data-message-status]');if(el)uiLocale.setMessage(el, text||'')};
-  const renderList=()=>{const host=ensureDialog().querySelector('[data-conversation-items]');uiLocale.setHTML(host, '');if(!state.conversations.length){uiLocale.setHTML(host, uiLocale.html`<p class="hl-message-empty">لا توجد محادثات بعد.</p>`);return}state.conversations.forEach(c=>{const b=document.createElement('button');b.type='button';b.className='hl-conversation-item'+(state.current?.id===c.id?' active':'');b.dataset.conversationId=c.id;uiLocale.setHTML(b, uiLocale.html`<strong>${uiLocale.messageHTML(conversationName(c))}</strong><small>${uiLocale.messageHTML(latestText(c))}</small>`);b.addEventListener('click',()=>openConversation(c.id));host.appendChild(b)})};
+  const renderList=()=>{
+    const dialog=ensureDialog();
+    const host=dialog.querySelector('[data-conversation-items]');
+    const active=document.activeElement;
+    const focusedId=host.contains(active)?active.dataset.conversationId:null;
+    let nextFocus=dialog.querySelector('[data-messages-close]');
+    uiLocale.setHTML(host, '');
+    if(!state.conversations.length){
+      uiLocale.setHTML(host, uiLocale.html`<p class="hl-message-empty">لا توجد محادثات بعد.</p>`);
+    }
+    for(const c of state.conversations){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='hl-conversation-item'+(state.current?.id===c.id?' active':'');
+      b.dataset.conversationId=c.id;
+      uiLocale.setHTML(b, uiLocale.html`<strong>${uiLocale.messageHTML(conversationName(c))}</strong><small>${uiLocale.messageHTML(latestText(c))}</small>`);
+      b.addEventListener('click',()=>openConversation(c.id));
+      host.appendChild(b);
+      if(b.dataset.conversationId===focusedId)nextFocus=b;
+    }
+    if(dialog.open&&focusedId!=null)nextFocus.focus({preventScroll:true});
+  };
   const resetConversation=(clearDraft=true)=>{if(clearDraft)clearVoice();else if(voice.capture)voice.capture.revision=state.navigation+1;revokePlayback();state.navigation++;state.current=null;state.selectedId=null;state.historyLoading=false;state.sending=false;if(!state.dialog)return;uiLocale.setText(state.dialog.querySelector('[data-message-title]'), ...['اختر محادثة']);state.dialog.querySelector('[data-message-participants]').textContent='';uiLocale.setHTML(state.dialog.querySelector('[data-message-stream]'), uiLocale.html`<p class="hl-message-empty">اختر محادثة لعرض الرسائل.</p>`);if(clearDraft)state.dialog.querySelector('[data-message-form]').reset();status('')};
   const active=revision=>revision===state.navigation&&state.dialog?.open&&auth()?.isAuthenticated?.();
   // Anchor the visible message, not a guessed scroll-height delta. Rebuilding the
