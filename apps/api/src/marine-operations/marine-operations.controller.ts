@@ -24,6 +24,8 @@ export class MarineOperationsController{
  @Post('assets/:assetId/readiness') readiness(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string){return this.marine.evaluateOwnedReadiness(req.auth.accountId,assetId)}
  @Get('review-centers') centers(){return this.marine.reviewCenters()}
  @Post('assets/:assetId/review-center') bindCenter(@Req() req:{auth:{accountId:string}},@Param('assetId') id:string,@Body() body:{centerId?:string}){return this.marine.bindCenter(req.auth.accountId,id,body?.centerId)}
+ @Get('assets/:assetId/crew') boatCrew(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string){return this.marine.boatCrewMine(req.auth.accountId,assetId)}
+ @Post('assets/:assetId/crew') registerCrew(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string,@Body()body:unknown){return this.marine.registerBoatCrew(req.auth.accountId,assetId,body)}
  @Get('center/documents/pending') centerPending(@Req() req:{auth:{accountId:string}}){return this.marine.pendingDocuments(req.auth.accountId,'CENTER')}
  @Get('center/documents/:documentId/access') centerFile(@Req() req:{auth:{accountId:string}},@Param('documentId') id:string){return this.marine.reviewerDocumentAccess(req.auth.accountId,id,'CENTER')}
  @Post('center/documents/:documentId/decision') centerDecision(@Req() req:{auth:{accountId:string}},@Param('documentId') id:string,@Body() body:unknown){return this.marine.decideDocument(req.auth.accountId,id,body,'CENTER')}
