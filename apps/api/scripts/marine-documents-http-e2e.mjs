@@ -131,6 +131,14 @@ try{
  const verifiedTypes=new Set(sixDocs.documents.filter(doc=>doc.status==='VERIFIED').map(doc=>doc.documentType));
  assert.deepEqual([...verifiedTypes].sort(),[...required].sort());
  assert.equal(sixDocs.status,'DRAFT','Six verified synthetic documents never activate the boat automatically');
+ // Asset activation is a distinct human administrative action and not operational sailing clearance.
+ assert.equal((await call(ownerToken,'admin/assets/'+assetId+'/status','POST',{status:'ACTIVE'})).status,403);
+ const activated=await ok(adminToken,'admin/assets/'+assetId+'/status','POST',{status:'ACTIVE'});
+ assert.equal(activated.status,'ACTIVE','The authorized platform reviewer can record an administrative boat activation after six documents');
+ const marineReadiness=await ok(ownerToken,'assets/'+assetId+'/readiness','POST');
+ assert.equal(marineReadiness.status,'NEEDS_REVIEW','Administrative activation never invents a calendar or maritime operating clearance');
+ assert(marineReadiness.reasonCodes.includes('CALENDAR_RESOURCE_NOT_LINKED'));
+
  console.log('SIX PDF acceptance: independent upload, private readback and center -> operations -> platform stages for every required boat slot.');
 
  response=await fetch(base+`/marine-operations/assets/${assetId}/documents/${docId}`,{method:'PATCH',headers:headers(ownerToken),body:JSON.stringify({referenceNumber:'EDIT-AFTER-VERIFY'})});if(response.status!==400)throw new Error(`Verified document edit expected 400, got ${response.status}`);
