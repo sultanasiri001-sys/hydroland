@@ -23,6 +23,7 @@ test('boat operator registers marine asset and license attachment, center forwar
     if(!requireAuth(route.request()))return json(route,{message:'Unauthorized'},401);
     const body=route.request().postDataJSON();state.uploadedPayload=body;const doc={id:'marine-doc-e2e',marineAssetId:'asset-marine-e2e',documentType:body.documentType,referenceNumber:body.referenceNumber||null,expiresAt:body.expiresAt?new Date(body.expiresAt).toISOString():null,originalName:body.originalName,hasFile:Boolean(body.base64),status:'PENDING',reviewRevision:'a'.repeat(64),verifiedAt:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};state.assets[0].documents=[doc];state.pending=[doc];return json(route,{...doc,marineAsset:assetSummary()},201);
   });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/asset-marine-e2e\/crew$/,route=>json(route,[]));
   await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[{id:'center-e2e',displayName:'مركز الاختبار'}]));
   await page.route(/\/api\/v1\/marine-operations\/assets\/asset-marine-e2e\/review-center$/,route=>{
     expect(route.request().postDataJSON().centerId).toBe('center-e2e');
