@@ -121,6 +121,69 @@ export class MarineOperationsService{
     operationalReady:false,documents:[]};
   });
  }
+ async addBoatCrewDocument(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew document.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['documentType','referenceNumber','expiresAt','originalName','mimeType','base64'].includes(key)))
+   throw new BadRequestException('Invalid crew document fields.');
+  const documentType=typeof body.documentType==='string'?body.documentType:'';
+  if(!['CREW_LICENSE','QUALIFICATION','CONTRACT'].includes(documentType))
+   throw new BadRequestException('Unsupported crew document type.');
+  if(typeof body.base64!=='string'||typeof body.originalName!=='string'||body.mimeType!=='application/pdf')
+   throw new BadRequestException('A PDF document is required.');
+  if(typeof body.referenceNumber!=='undefined'&&(typeof body.referenceNumber!=='string'||body.referenceNumber.length>120))
+   throw new BadRequestException('Invalid document reference.');
+  if(typeof body.expiresAt!=='undefined'&&typeof body.expiresAt!=='string')
+   throw new BadRequestException('Invalid document expiry.');
+  const expiresAt=this.parseExpiry(body.expiresAt as string|undefined);
+  // Never accept account, status, reviewer or storage identity from the client.
+  await this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId},select:{status:true}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status))throw new ConflictException('Crew documents cannot be modified at this stage.');
+  });
+  const bytes=this.decodeDocument(body.base64);
+  const {name,type}=this.validateDocument(body.originalName,body.mimeType,bytes);
+  const sha256=createHash('sha256').update(bytes).digest('hex');
+  const storageKey=this.storage.key(actor,memberId,type,'marine-assets');
+  await this.storage.put(storageKey,bytes,type);
+  try{
+   return await this.db.serializable(async tx=>{
+    const asset=await this.requireBoatOwner(tx,actor,assetId,true);
+    await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+    const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:asset.id}});
+    if(!member||!['DRAFT','RETURNED'].includes(member.status))throw new ConflictException('Crew review state changed.');
+    const row=await tx.marineCrewDocument.create({data:{marineCrewMemberId:memberId,documentType,referenceNumber:typeof body.referenceNumber==='string'?body.referenceNumber.trim()||null:null,
+     expiresAt,storageKey,originalName:name,mimeType:type,byteSize:bytes.length,sha256,status:'PENDING'}});
+    await tx.marineCrewMember.update({where:{id:memberId},data:{status:'DRAFT',reviewNote:null,centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null,revision:{increment:1}}});
+    await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DOCUMENT_UPLOADED',resource:'MarineCrewDocument',resourceId:row.id,
+     metadata:{marineAssetId:assetId,marineCrewMemberId:memberId,documentType,sha256}},tx);
+    return {id:row.id,documentType,referenceNumber:row.referenceNumber,expiresAt:row.expiresAt,originalName:name,mimeType:type,
+     byteSize:bytes.length,status:'PENDING',hasFile:true,operationalReady:false};
+   });
+  }catch(error){
+   const persisted=await this.db.marineCrewDocument.findFirst({where:{storageKey},select:{id:true}}).catch(()=>({id:'unknown'}));
+   if(!persisted)await this.storage.delete(storageKey);
+   throw error;
+  }
+ }
+ async boatCrewDocumentAccess(actor:string,assetId:string,memberId:string,documentId:string){
+  const doc=await this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   return tx.marineCrewDocument.findFirst({where:{id:documentId,marineCrewMemberId:memberId,marineCrewMember:{marineAssetId:assetId}},select:{storageKey:true}});
+  });
+  if(!doc?.storageKey||!await this.storage.exists(doc.storageKey))throw new NotFoundException('Crew document not found.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   const current=await tx.marineCrewDocument.findFirst({where:{id:documentId,marineCrewMemberId:memberId,storageKey:doc.storageKey,
+    marineCrewMember:{marineAssetId:assetId}},select:{id:true}});
+   if(!current)throw new ConflictException('Crew document changed.');
+   const access=this.storage.signedGet(doc.storageKey!,300);
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DOCUMENT_ACCESSED',resource:'MarineCrewDocument',resourceId:documentId,
+    metadata:{marineAssetId:assetId,marineCrewMemberId:memberId,expiresAt:access.expiresAt}},tx);
+   return access;
+  });
+ }
  async listMine(accountId:string){
   const memberships=await this.db.organizationMember.findMany({where:{accountId,status:'ACTIVE',account:{status:'ACTIVE'},organization:{status:'ACTIVE',kind:{in:['DIVE_CENTER','MARINE_OPERATOR']}}},select:{organizationId:true}});
   const ids=memberships.map(x=>x.organizationId);if(!ids.length)return[];
