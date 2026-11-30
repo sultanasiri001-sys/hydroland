@@ -118,7 +118,7 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   const profile={id:'boat-crew-owner',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'boat-crew-role',role:'BOAT_OWNER',status:'ACTIVE'}],person:{firstName:'Boat',lastName:'Owner',phone:null,professional:null}};
   const membership={id:'boat-crew-member',organizationId:'boat-crew-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'boat-crew-org',displayName:'مشغل قوارب تجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
   const boat={id:'boat-crew-asset',organizationId:membership.organizationId,name:'قارب طاقم تجريبي',assetType:'DIVE_BOAT',status:'DRAFT',documents:[],maintenance:[],updatedAt:new Date().toISOString()};
-  const crew=[];let registered=0,documentUploads=0;
+  const crew=[];let registered=0,documentUploads=0,crewPdfUploads=0;
   await page.route(/\/api\/v1\/me$/,route=>json(route,profile));
   await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
   await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
@@ -136,6 +136,17 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/documents$/,route=>{
     documentUploads++;return json(route,{message:'unexpected document upload'},400);
   });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one\/documents$/,route=>{
+    expect(route.request().method()).toBe('POST');
+    const data=route.request().postDataJSON();
+    expect(data.documentType).toBe('CREW_LICENSE');
+    expect(data.mimeType).toBe('application/pdf');
+    expect(Buffer.from(data.base64,'base64').toString('utf8').startsWith('%PDF-1.4')).toBe(true);
+    crewPdfUploads++;
+    const saved={id:'crew-license-e2e',documentType:data.documentType,referenceNumber:data.referenceNumber||null,
+      originalName:data.originalName,mimeType:data.mimeType,status:'PENDING',hasFile:true};
+    crew[0].documents.push(saved);return json(route,saved,201);
+  });
   await page.goto('/',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandProfile&&window.HydrolandMarineDocuments));
   await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','boat-crew-access');sessionStorage.setItem('hl-refresh-token','boat-crew-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
@@ -151,4 +162,17 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   await expect(crewCard).toContainText('مسودّة فقط');
   expect(documentUploads).toBe(0);
   expect(crew[0].operationalReady).toBe(false);
+  for(const type of ['CREW_LICENSE','QUALIFICATION','CONTRACT']){
+    await expect(crewCard.locator('[data-crew-doc-slot="'+type+'"]')).toBeVisible();
+  }
+  const license=crewCard.locator('[data-crew-doc-slot="CREW_LICENSE"]');
+  await license.locator('summary').click();
+  await license.locator('input[type="file"]').setInputFiles({name:'captain.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nsynthetic private fixture')});
+  await license.locator('[name="referenceNumber"]').fill('CREW-QA-01');
+  await license.getByRole('button',{name:'رفع ملف الطاقم'}).click();
+  await expect.poll(()=>crewPdfUploads).toBe(1);
+  await expect(license).toContainText('captain.pdf');
+  expect(crew[0].status).toBe('DRAFT');
+  expect(crew[0].operationalReady).toBe(false);
+  expect(documentUploads).toBe(0);
 });
