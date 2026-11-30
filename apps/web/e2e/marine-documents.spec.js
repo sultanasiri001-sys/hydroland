@@ -201,7 +201,9 @@ test('boat owner registers an existing crew account as an unapproved draft witho
 });
 
 
-test('owner submits a complete crew PDF bundle and independent center forwards it without operational activation',async({page})=>{
+test('owner submission and center-review UI stages with mocked roles do not grant operational activation',async({page})=>{
+  // UI-only mock: a single browser account switches roles; backend center reviewer
+  // independence must be tested separately with distinct people and real PostgreSQL.
   const profile={id:'review-e2e',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'review-boat-role',role:'BOAT_OWNER',status:'ACTIVE'},{id:'review-center-role',role:'DIVE_CENTER',status:'ACTIVE'}],person:{firstName:'Reviewer',lastName:'E2E',phone:null,professional:null}};
   const operator={id:'review-operator',organizationId:'review-operator-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'review-operator-org',displayName:'المشغل التجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
   const center={id:'review-center',organizationId:'review-center-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'review-center-org',displayName:'المركز التجريبي',kind:'DIVE_CENTER',status:'ACTIVE'}};
