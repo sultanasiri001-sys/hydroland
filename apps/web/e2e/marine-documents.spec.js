@@ -199,3 +199,94 @@ test('boat owner registers an existing crew account as an unapproved draft witho
   await expect(crewCard.locator('[data-crew-correct]')).toHaveCount(0);
   expect(crew[0].operationalReady).toBe(false);
 });
+
+
+test('owner submission and center-review UI stages with mocked roles do not grant operational activation',async({page})=>{
+  // UI-only mock: a single browser account switches roles; backend center reviewer
+  // independence must be tested separately with distinct people and real PostgreSQL.
+  const profile={id:'review-e2e',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'review-boat-role',role:'BOAT_OWNER',status:'ACTIVE'},{id:'review-center-role',role:'DIVE_CENTER',status:'ACTIVE'}],person:{firstName:'Reviewer',lastName:'E2E',phone:null,professional:null}};
+  const operator={id:'review-operator',organizationId:'review-operator-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'review-operator-org',displayName:'المشغل التجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
+  const center={id:'review-center',organizationId:'review-center-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'review-center-org',displayName:'المركز التجريبي',kind:'DIVE_CENTER',status:'ACTIVE'}};
+  const boat={id:'review-boat',organizationId:operator.organizationId,name:'قارب المراجعة',status:'DRAFT',assetType:'DIVE_BOAT',reviewCenterId:center.organizationId,documents:[],maintenance:[]};
+  const member={id:'review-crew',marineAssetId:boat.id,duty:'CAPTAIN',status:'DRAFT',revision:4,operationalReady:false,memberName:'قائد تجريبي',
+    documents:['CREW_LICENSE','QUALIFICATION','CONTRACT'].map((documentType,index)=>({id:'pdf-'+index,documentType,originalName:'source-'+index+'.pdf',hasFile:true,status:'PENDING'}))};
+  let submitted=0,forwarded=0,recommended=0,rejected=0;
+  await page.route(/\/api\/v1\/me$/,route=>json(route,profile));
+  await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
+  await page.route(/\/api\/v1\/organizations\/mine$/,route=>json(route,[operator,center]));
+  await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[{id:center.organizationId,displayName:center.organization.displayName}]));
+  await page.route(/\/api\/v1\/marine-operations\/overview\/mine$/,route=>json(route,{generatedAt:new Date().toISOString(),metrics:{activeAssets:0,scheduledTrips:0,openMaintenance:0,confirmedBookings:0}}));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/mine$/,route=>json(route,[boat]));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/review-boat\/crew$/,route=>json(route,[member]));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/review-boat\/crew\/review-crew\/submit$/,route=>{
+    expect(route.request().postDataJSON()).toEqual({expectedRevision:4});
+    submitted++;member.status='CENTER_PENDING';member.revision=5;
+    return json(route,{id:member.id,status:member.status,revision:member.revision,operationalReady:false},201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/center\/documents\/pending$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/center\/crew\/pending$/,route=>json(route,member.status==='CENTER_PENDING'?
+    [{id:member.id,status:member.status,revision:member.revision,memberName:member.memberName,duty:member.duty,boatName:boat.name,
+      documents:member.documents}]:[]));
+  await page.route(/\/api\/v1\/marine-operations\/center\/crew\/review-crew\/decision$/,route=>{
+    expect(route.request().postDataJSON()).toMatchObject({outcome:'FORWARD',expectedRevision:5,note:'Three PDFs reviewed'});
+    forwarded++;member.status='OPERATIONS_PENDING';member.revision=6;
+    return json(route,{id:member.id,status:member.status,revision:6,operationalReady:false},201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/operations\/documents\/pending$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/admin\/documents\/pending$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/operations\/crew\/pending$/,route=>json(route,member.status==='OPERATIONS_PENDING'?
+    [{id:member.id,status:member.status,revision:member.revision,memberName:member.memberName,duty:member.duty,boatName:boat.name,documents:member.documents}]:[]));
+  await page.route(/\/api\/v1\/marine-operations\/operations\/crew\/review-crew\/decision$/,route=>{
+    expect(route.request().postDataJSON()).toMatchObject({outcome:'RECOMMEND',expectedRevision:6,note:'Recommend independent review'});
+    recommended++;member.status='PLATFORM_PENDING';member.revision=7;
+    return json(route,{id:member.id,status:member.status,revision:member.revision,operationalReady:false},201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/admin\/crew\/pending$/,route=>json(route,member.status==='PLATFORM_PENDING'?
+    [{id:member.id,status:member.status,revision:member.revision,memberName:member.memberName,duty:member.duty,boatName:boat.name,documents:member.documents}]:[]));
+  await page.route(/\/api\/v1\/marine-operations\/admin\/crew\/review-crew\/decision$/,route=>{
+    const body=route.request().postDataJSON();
+    if(body.outcome==='APPROVE')return json(route,{message:'F02_ROLE_SPECIFIC_QUALIFICATION_GATE_NOT_ACCEPTED'},409);
+    expect(body).toMatchObject({outcome:'REJECT',expectedRevision:7,note:'Evidence not sufficient for final approval'});
+    rejected++;member.status='REJECTED';member.revision=8;
+    return json(route,{id:member.id,status:member.status,revision:member.revision,operationalReady:false},201);
+  });
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandProfile&&window.HydrolandMarineDocuments));
+  await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','review-access');sessionStorage.setItem('hl-refresh-token','review-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
+  await openWorkspaceSwitcher(page);await page.locator('#role-dialog [data-role="boat"]').click();
+  await page.locator('.hl-role-dashboard[data-role="boat"] [data-action-label="المستندات والتراخيص"]').click();
+  const card=page.locator('#hl-marine-documents [data-crew-member-card="review-crew"]');
+  await expect(card.getByRole('button',{name:'إرسال الطاقم للمراجعة'})).toBeEnabled();
+  await card.getByRole('button',{name:'إرسال الطاقم للمراجعة'}).click();
+  await expect.poll(()=>submitted).toBe(1);
+  await expect(card).toContainText('CENTER_PENDING');
+  await openWorkspaceSwitcher(page);await page.locator('#role-dialog [data-role="center"]').click();
+  await page.locator('.hl-role-dashboard[data-role="center"]').getByRole('button',{name:'وثائق الأصول البحرية'}).click();
+  const queue=page.locator('[data-center-crew-review] [data-center-crew-member="review-crew"]');
+  await expect(queue).toContainText('قائد تجريبي');
+  await expect(queue).toContainText('source-0.pdf');
+  await queue.locator('[data-center-crew-note]').fill('Three PDFs reviewed');
+  await queue.getByRole('button',{name:'الموافقة الأولية والإحالة'}).click();
+  await expect.poll(()=>forwarded).toBe(1);
+  await expect(queue).toHaveCount(0);
+  expect(member.status).toBe('OPERATIONS_PENDING');
+  expect(member.operationalReady).toBe(false);
+  // UI-only role simulation; actual reviewer independence is a separate HTTP/DB gate.
+  await page.evaluate(()=>window.HydrolandMarineDocuments.open('operations'));
+  const ops=page.locator('[data-stage-crew-review] [data-stage-crew-member="review-crew"]');
+  await expect(ops).toContainText('قائد تجريبي');
+  await ops.locator('[data-stage-crew-note]').fill('Recommend independent review');
+  await ops.getByRole('button',{name:'إحالة للإدارة العليا'}).click();
+  await expect.poll(()=>recommended).toBe(1);
+  await page.evaluate(()=>window.HydrolandMarineDocuments.open('admin'));
+  const admin=page.locator('[data-stage-crew-review] [data-stage-crew-member="review-crew"]');
+  await expect(admin).toContainText('قائد تجريبي');
+  // The production gate rejects premature administrative approval.
+  await admin.locator('[data-stage-crew-note]').fill('Evidence not sufficient for final approval');
+  await admin.getByRole('button',{name:'رفض طلب الطاقم'}).click();
+  await expect.poll(()=>rejected).toBe(1);
+  await expect(admin).toHaveCount(0);
+  expect(member.status).toBe('REJECTED');
+  expect(member.operationalReady).toBe(false);
+});

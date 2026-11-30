@@ -108,6 +108,47 @@ try{
  assert.equal((await db.account.findUnique({where:{id:crewAccount.id}})).status,'ACTIVE');
  pass('F02 draft correction uses current revision; removal preserves account and record without approval');
 
+
+ // F02 center review: two distinct authenticated people, real HTTP/Prisma and no external storage.
+ const centerReviewer=await actor('boat-crew-center','DIVE_CENTER');
+ const centerForCrew=await db.organization.create({data:{displayName:'Independent crew center '+suffix,kind:'DIVE_CENTER',status:'ACTIVE',ownerId:centerReviewer.id}});
+ organizations.push(centerForCrew.id);
+ await db.organizationMember.create({data:{organizationId:centerForCrew.id,accountId:centerReviewer.id,role:'OWNER',status:'ACTIVE'}});
+ await db.marineAsset.update({where:{id:crewBoat.id},data:{reviewCenterId:centerForCrew.id}});
+ const secondCrew=await actor('boat-crew-second','STAFF');
+ await db.organizationMember.create({data:{organizationId:boatOrg.id,accountId:secondCrew.id,role:'STAFF',status:'ACTIVE'}});
+ const freshCrew=await ok(boatOwner,crewPath,'POST',{email:secondCrew.email,duty:'CREW'});
+ for(const [index,kind] of ['CREW_LICENSE','QUALIFICATION','CONTRACT'].entries()){
+  await db.marineCrewDocument.create({data:{marineCrewMemberId:freshCrew.id,documentType:kind,originalName:'synthetic-'+index+'.pdf',
+   storageKey:'synthetic-roster/'+suffix+'/'+index,sha256:randomUUID().replaceAll('-','').repeat(2),status:'PENDING',expiresAt:new Date('2099-01-01')}});
+ }
+ const ownerReview=await ok(boatOwner,crewPath+'/'+freshCrew.id+'/submit','POST',{expectedRevision:1});
+ assert.equal(ownerReview.status,'CENTER_PENDING');assert.equal(ownerReview.operationalReady,false);
+ const centerQueue=await ok(centerReviewer,'marine-operations/center/crew/pending');
+ assert.equal(centerQueue.filter(item=>item.id===freshCrew.id).length,1);
+ const reviewPath='marine-operations/center/crew/'+freshCrew.id+'/decision';
+ assert.equal((await call(boatOwner,reviewPath,'POST',{expectedRevision:2,outcome:'FORWARD',note:'Owner cannot review'})).status,403);
+ assert.equal((await call(centerReviewer,reviewPath,'POST',{expectedRevision:1,outcome:'FORWARD',note:'Stale revision'})).status,409);
+ const centerResult=await ok(centerReviewer,reviewPath,'POST',{expectedRevision:2,outcome:'FORWARD',note:'Documents accepted for next independent stage'});
+ assert.equal(centerResult.status,'OPERATIONS_PENDING');assert.equal(centerResult.operationalReady,false);
+ assert.equal((await db.marineCrewMember.findUnique({where:{id:freshCrew.id}})).centerReviewedBy,centerReviewer.id);
+ assert.equal((await call(owner,'marine-operations/admin/crew/'+freshCrew.id+'/decision','POST',
+  {expectedRevision:3,outcome:'APPROVE',note:'Premature approval must be rejected'})).status,409);
+ pass('F02 distinct owner and center reviewers create next-stage pending record but cannot bypass operations or activate crew');
+ const thirdCrew=await actor('boat-crew-role-changed','STAFF');
+ await db.organizationMember.create({data:{organizationId:boatOrg.id,accountId:thirdCrew.id,role:'STAFF',status:'ACTIVE'}});
+ const roleDraft=await ok(boatOwner,crewPath,'POST',{email:thirdCrew.email,duty:'CREW'});
+ for(const [index,kind] of ['CREW_LICENSE','QUALIFICATION','CONTRACT'].entries()){
+  await db.marineCrewDocument.create({data:{marineCrewMemberId:roleDraft.id,documentType:kind,originalName:'role-old-'+index+'.pdf',
+   storageKey:'synthetic-role-old/'+suffix+'/'+index,sha256:randomUUID().replaceAll('-','').repeat(2),status:'PENDING',expiresAt:new Date('2099-01-01')}});
+ }
+ const changedDuty=await ok(boatOwner,crewPath+'/'+roleDraft.id,'PATCH',{duty:'CAPTAIN',expectedRevision:1});
+ assert.equal(changedDuty.revision,2);
+ assert.equal(await db.marineCrewDocument.count({where:{marineCrewMemberId:roleDraft.id,status:'STALE'}}),3);
+ assert.equal((await call(boatOwner,crewPath+'/'+roleDraft.id+'/submit','POST',{expectedRevision:2})).status,409);
+ assert.equal((await db.marineCrewMember.findUnique({where:{id:roleDraft.id}})).status,'DRAFT');
+ pass('F02 changed crew duty invalidates all previous license/qualification/contract evidence before approval');
+
  console.log(`All ${checks} marine registration HTTP/PostgreSQL groups passed.`);
 }finally{
  if(triggerInstalled)await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "AuditEvent"`);await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${trigger}"()`);
