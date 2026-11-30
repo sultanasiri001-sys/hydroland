@@ -1,0 +1,66 @@
+name: Training Academy acceptance
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  academy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: hydroland
+          POSTGRES_PASSWORD: hydroland
+          POSTGRES_DB: hydroland
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U hydroland -d hydroland"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      TZ: UTC
+      PGTZ: UTC
+      ACADEMY_COMPLETE_DB_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+      DATABASE_URL: postgresql://hydroland:hydroland@127.0.0.1:5433/participation_test_d01_academy_complete_ci
+      ACADEMY_COMPLETE_EVIDENCE_FILE: artifacts/academy-complete-http.json
+      ACADEMY_MIGRATION_EVIDENCE_FILE: artifacts/academy-complete-migrations.json
+      ACADEMY_LIVE_EVIDENCE_FILE: artifacts/academy-complete-live.json
+      ACADEMY_OPERATIONAL_EVIDENCE_FILE: artifacts/academy-complete-operational.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --workspace=@hydroland/api --workspace=@hydroland/web --include-workspace-root=true
+      - run: npm run db:generate -w @hydroland/api
+      - run: npm run build -w @hydroland/api
+      - run: npm run build -w @hydroland/web
+      - run: npx playwright install --only-shell chromium
+      - name: Forward migrations, original admission, private learning and provider lifecycle
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          git rev-parse HEAD > artifacts/academy-complete-checkout.txt
+          psql postgresql://hydroland:hydroland@127.0.0.1:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE participation_test_d01_academy_complete_ci'
+          node apps/api/scripts/academy-assessment-migration-native-qa.mjs | tee artifacts/academy-complete-migrations.log
+          node apps/api/scripts/academy-operational-http-db-e2e.mjs | tee artifacts/academy-complete-operational.log
+          node apps/api/scripts/academy-complete-http-db-e2e.mjs | tee artifacts/academy-complete-http.log
+          node apps/api/scripts/academy-live-http-db-e2e.mjs | tee artifacts/academy-complete-live.log
+      - name: Actual No-Code author, independent reviewer and learner browser journeys
+        run: npx playwright test --config apps/web/e2e/academy-complete-live.config.js
+      - name: Retain source-bound synthetic academy evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: academy-complete-no-code-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            artifacts/academy-complete-*
+            apps/web/e2e/academy-complete-browser-results/
+            apps/web/e2e/academy-complete-browser-report/
+          if-no-files-found: warn

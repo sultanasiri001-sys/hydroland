@@ -33,7 +33,7 @@ export async function productWorld() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const modules = new Map(), secure = new Map(), files = new Map(), directories = new Set(), calls = [], navigations = [], opened = [], shared = [], appListeners = new Set();
-  let handler = null, writeHook = null, picker = null, shareHook = null, renderer = null, params = {}, context, focus = true;
+  let handler = null, writeHook = null, picker = null, shareHook = null, renderer = null, params = {}, context, focus = true, mountedRoute = null;
   const uri = values => values.map(value => value?.uri ?? value).join('/');
   class Directory {
     constructor(...values) {this.uri = uri(values);}
@@ -62,7 +62,7 @@ export async function productWorld() {
     'expo-sharing': {isAvailableAsync: async () => true, shareAsync: async (file, options) => {shared.push({file, options, bytes: files.get(file)}); if (shareHook) await shareHook(file, options);}},
     'expo-constants': {__esModule: true, default: {expoConfig: {extra: {}}}},
     'expo-notifications': {},
-    'expo-router': {useLocalSearchParams: () => params, useFocusEffect: callback => React.useEffect(() => focus ? callback() : undefined, [callback]), router: {push: target => navigations.push({method: 'push', target}), replace: target => navigations.push({method: 'replace', target})}, Stack: 'Stack'},
+    'expo-router': {useLocalSearchParams: () => params, useFocusEffect: callback => React.useEffect(() => focus ? callback() : undefined, [callback, focus]), router: {push: target => navigations.push({method: 'push', target}), replace: target => navigations.push({method: 'replace', target})}, Stack: 'Stack'},
     'react-native': {Platform: {OS: 'android'}, StyleSheet: {create: styles => styles}, AppState: {currentState: 'active', addEventListener: (_, listener) => {appListeners.add(listener); return {remove: () => appListeners.delete(listener)};}}, Linking: {openURL: async url => {opened.push(url);}}, ...Object.fromEntries(['View', 'Text', 'TextInput', 'Pressable', 'ScrollView', 'SafeAreaView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Switch'].map(name => [name, name]))},
   };
   function load(relative) {
@@ -96,7 +96,7 @@ export async function productWorld() {
       return handler ? handler(route, init, next) : next();
     };
     const env = {EXPO_PUBLIC_API_BASE_URL: origin + '/api/v1'};
-    vm.runInNewContext('(function(exports,require,module){' + code + '\n})', {console, Date, Promise, Error, Headers, Request, Response, URL, URLSearchParams, AbortController, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, FormData, Blob, fetch, setTimeout, clearTimeout, process: {env}, globalThis})(module.exports, require, module);
+    vm.runInNewContext('(function(exports,require,module){' + code + '\n})', {console, Date, Promise, Error, Headers, Request, Response, URL, URLSearchParams, AbortController, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, FormData, Blob, fetch, setTimeout, clearTimeout, setInterval, clearInterval, process: {env}, globalThis})(module.exports, require, module);
     return module.exports;
   }
   function Probe() {context = load('src/product-context.tsx').useProduct(); return null;}
@@ -106,7 +106,7 @@ export async function productWorld() {
   function find(id, type) {const found = renderer.root.findAll(node => node.props.testID === id && typeof node.type === 'string' && (!type || node.type === type)); assert.equal(found.length, 1, 'One native element for ' + id); return found[0];}
   const has = id => renderer?.root.findAll(node => node.props.testID === id && typeof node.type === 'string').length > 0;
   const text = () => JSON.stringify(renderer?.toJSON());
-  async function mount(relative, nextParams = {}) {params = nextParams; await act(async () => {if (renderer) renderer.update(element(relative)); else renderer = Renderer.create(element(relative));}); await settle();}
+  async function mount(relative, nextParams = {}) {params = nextParams; mountedRoute = relative; await act(async () => {if (renderer) renderer.update(element(relative)); else renderer = Renderer.create(element(relative));}); await settle();}
   async function press(id) {await act(async () => {const node = find(id, 'Pressable'); assert.notEqual(node.props.disabled, true, 'Button is enabled: ' + id); node.props.onPress();}); await settle();}
   async function input(id, value) {await act(async () => find(id, 'TextInput').props.onChangeText(value));}
   async function toggle(id, value) {await act(async () => find(id, 'Switch').props.onValueChange(value));}
@@ -117,5 +117,7 @@ export async function productWorld() {
     setHandler: value => {handler = value;}, setWriteHook: value => {writeHook = value;}, setPicker: value => {picker = value;}, setShareHook: value => {shareHook = value;},
     resume: async () => {await act(async () => {for (const listener of appListeners) listener('active');}); await settle();},
     background: async () => {await act(async () => {for (const listener of appListeners) listener('background');});},
+    blur: async () => {focus = false; if (mountedRoute) await mount(mountedRoute, params);},
+    focus: async () => {focus = true; if (mountedRoute) await mount(mountedRoute, params);},
   };
 }

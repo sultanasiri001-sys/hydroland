@@ -9,6 +9,12 @@ function fixture({ history = false, status = 'ACTIVE', bound = false, denied = f
     metadata: { medical: 'DO_NOT_RETURN', private: 'DO_NOT_RETURN', ...(bound ? { trainingStandard: { profileId: 'source' } } : {}) },
     record: history ? { id: 'record', _count: { sessions: 2 } } : null };
   const tx = {
+    $queryRaw: async (parts, ...values) => {
+      assert.match(parts.join('?'), /SELECT "id" FROM "PolicyControl".*FOR SHARE/);
+      assert.deepEqual(values, ['source', 'TRAINING_STANDARD_PROFILE']);
+      steps.push('lock-source');
+      return [];
+    },
     trainingEnrollment: { findUniqueOrThrow: async () => { steps.push('read'); return structuredClone(row); } },
     trainingSkill: { count: async () => { steps.push('skills'); return 1; } },
     policyControl: { findFirst: async () => { if (sourceFailure) throw new Error('Synthetic unavailable database'); return null; } },
@@ -40,9 +46,10 @@ for (const status of ['COMPLETED', 'CANCELLED']) test(`an unbound ${status} cour
   assert.equal(r.state, 'EXISTING_COURSE_REVIEW_REQUIRED');
 });
 test('a stored binding does not imply approved or effective source', async () => {
-  const r = await fixture({ bound: true }).service.read('operator', 'course');
+  const f = fixture({ bound: true }), r = await f.service.read('operator', 'course');
   assert.equal(r.state, 'STANDARD_PREREQUISITES_BLOCKED'); assert.equal(r.standardPrerequisitesSatisfied, false);
   assert.equal(r.reasonCode, 'TRAINING_STANDARD_NOT_APPROVED'); assert.equal(r.operationalAuthorization, false);
+  assert.ok(f.steps.includes('lock-source'));
 });
 test('scope denial occurs before reading enrollment or evidence', async () => {
   const f = fixture({ denied: true }); await assert.rejects(f.service.read('operator', 'course'), ForbiddenException);

@@ -152,7 +152,7 @@
     state.historyLoading=true;const button=state.dialog.querySelector('[data-load-older-messages]');if(button)button.disabled=true;status(uiLocale.message('جارٍ تحميل الرسائل الأقدم...'));
     try{
       const page=await request('/messages/conversations/'+encodeURIComponent(conversation.id)+'/messages?before='+encodeURIComponent(conversation.olderCursor));
-      if(!active(revision))return;
+      if(!active(revision)||state.current!==conversation)return;
       const seen=new Set(conversation.messages.map(message=>message.id));
       conversation.messages=[...page.messages.filter(message=>!seen.has(message.id)),...conversation.messages];
       conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;
@@ -163,10 +163,11 @@
   const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await request('/messages/conversations');updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(error.message!=='AUTH_CHANGED')status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
   const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await request('/messages/conversations');updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
       void refreshAudioPolicy();renderList();
-      const conversation=state.current,revision=state.navigation;
+      const conversation=state.current,revision=state.navigation,messages=conversation?.messages;
       if(conversation&&!state.historyLoading){
         const fresh=await request('/messages/conversations/'+encodeURIComponent(conversation.id));
-        if(active(revision)&&state.current===conversation){state.current=fresh;renderConversation(fresh,true)}
+        // A refresh started before pagination must not replace its newer history or cursor.
+        if(active(revision)&&state.current===conversation&&!state.historyLoading&&conversation.messages===messages){state.current=fresh;renderConversation(fresh,true)}
       }
     }return state.conversations}catch{return state.conversations}};
   const open=async()=>{if(!auth()?.isAuthenticated?.()){forceLogin();return}const dialog=ensureDialog();dialog.showModal();applyAudioPolicy(false);const revision=state.navigation;status(uiLocale.message('جارٍ تحميل المحادثات...'));await Promise.all([load(),refreshAudioPolicy()]);if(active(revision))status('')};

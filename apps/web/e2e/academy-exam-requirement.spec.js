@@ -1,0 +1,18 @@
+import {test,expect} from '@playwright/test';
+import path from 'node:path';
+const source=path.resolve(__dirname,'../src');
+async function setup(page,professional=false){
+ await page.route('**/isolated-academy-exam-requirements',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"></head><body><main><section id="academy"></section></main></body></html>'}));await page.goto('/isolated-academy-exam-requirements');
+ await page.evaluate(professional=>{
+  window.academyWrites=[];const required={id:'required',examKey:'REQUIRED',title:'Current required exam',requiredForCompletion:true},formative={id:'formative',title:'Current formative exam',requiredForCompletion:false},legacy={id:'legacy',title:'Exam without flag'};
+  window.HydrolandAuth={isAuthenticated:()=>true,authorizedFetch:async(path,options={})=>{if(options.method==='POST')window.academyWrites.push(path);const body=path.endsWith('/progress')?{enrollmentId:'enrolled',exams:[],practicals:[],requiredExams:[required],requiredExamKeys:['REQUIRED','UNPUBLISHED_KEY']}:path.endsWith('/exams')?{enrollmentId:'enrolled',exams:[required,formative,legacy],practicals:[],requiredExamKeys:['REQUIRED','UNPUBLISHED_KEY']}:path.endsWith('/configuration')?{configured:false,operationallyAuthorized:false}:{enrollmentId:'enrolled',sessions:[]};return {ok:true,json:async()=>body}}};window.professional=professional;
+ },professional);
+ await page.addScriptTag({path:path.join(source,'hydroland-i18n.js')});await page.addScriptTag({path:path.join(source,'hydroland-academy-learning.js')});await page.evaluate(()=>window.HydrolandAcademyLearning[window.professional?'mountProfessional':'mount'](document.getElementById('academy'),{enrollmentId:'enrolled',current:()=>true}));
+}
+test('learner mandatory and formative flags explain completion in both languages; absent flag preserves behavior',async({page})=>{
+ await setup(page);await expect(page.locator('[data-academy-exam-requirement=required]')).toHaveText('مطلوب لإتمام الدورة');await expect(page.locator('[data-academy-exam-requirement=formative]')).toHaveText('اختبار للتعلّم');await expect(page.locator('[data-learning-exam=legacy] [data-academy-exam-requirement]')).toHaveCount(0);await expect(page.locator('[data-required-exam-missing]')).toBeVisible();
+ await page.evaluate(()=>window.HydrolandI18n.setLocale('en'));await expect(page.locator('[data-academy-exam-requirement=required]')).toHaveText('Required for course completion');await expect(page.locator('[data-learning-exam=required]')).toContainText('passing alone does not establish competence or issue a certificate');await expect(page.locator('[data-academy-exam-requirement=formative]')).toHaveText('Formative exam');await expect(page.locator('#academy')).not.toContainText('UNPUBLISHED_KEY');expect(await page.evaluate(()=>window.academyWrites)).toEqual([]);
+});
+test('instructor sees required exam without an attempt as awaiting a pass, without an invented failed result',async({page})=>{
+ await setup(page,true);await page.evaluate(()=>window.HydrolandI18n.setLocale('en'));const required=page.locator('[data-required-completion-exam=required]');await expect(required).toContainText('Current required exam');await expect(required).toContainText('Required for course completion');await expect(required).toContainText('No current passing result is recorded');await expect(required.locator('[data-academy-exam-result]')).toHaveCount(0);await expect(page.locator('[data-required-exam-missing]')).toContainText('Some required exams have not been published');expect(await page.evaluate(()=>window.academyWrites)).toEqual([]);
+});

@@ -19,6 +19,19 @@
         ]
       },
       {
+        "workflowId": 434992301,
+        "path": ".github/workflows/academy-validation.yml",
+        "jobs": [
+          "academy"
+        ],
+        "criticalSteps": {
+          "academy": [
+            "Forward migrations, original admission, private learning and provider lifecycle",
+            "Actual No-Code author, independent reviewer and learner browser journeys"
+          ]
+        }
+      },
+      {
         "workflowId": 395915408,
         "path": ".github/workflows/admin-documents-entry-validation.yml",
         "jobs": [
@@ -298,6 +311,11 @@
       "path": ".github/workflows/a06-provider-watch.yml",
       "disposition": "mutating",
       "reason": "Scheduled and manually dispatched monitor may create, label, comment on, assign, reopen, or close GitHub incident issues; synthetic contracts run separately and provider observations are passive."
+    },
+    {
+      "path": ".github/workflows/academy-validation.yml",
+      "disposition": "required",
+      "reason": "Mandatory unfiltered main-push academy acceptance on native PostgreSQL and actual browser journeys; forward migrations, original source-bound admission and internal certification, private learning and provider lifecycle must all succeed. Synthetic evidence does not authorize production or external accreditation."
     },
     {
       "path": ".github/workflows/admin-documents-entry-validation.yml",
