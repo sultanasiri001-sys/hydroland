@@ -122,6 +122,46 @@ export class MarineOperationsService{
     operationalReady:false,documents:[]};
   });
  }
+ async updateBoatCrewDraft(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew draft correction.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['duty','expectedRevision'].includes(key))||!['CAPTAIN','CREW','ENGINEER','GUIDE'].includes(String(body.duty))||
+   !Number.isInteger(body.expectedRevision)||Number(body.expectedRevision)<1)
+   throw new BadRequestException('Current crew draft revision and valid duty are required.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status)||member.revision!==body.expectedRevision)
+    throw new ConflictException('Crew draft has changed or cannot be edited.');
+   if(member.duty===body.duty)throw new ConflictException('No draft correction was supplied.');
+   const row=await tx.marineCrewMember.update({where:{id:memberId},data:{duty:String(body.duty),status:'DRAFT',revision:{increment:1},
+    reviewNote:null,centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null}});
+   await tx.marineCrewDocument.updateMany({where:{marineCrewMemberId:memberId},data:{status:'PENDING'}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_CORRECTED',resource:'MarineCrewMember',resourceId:memberId,
+    metadata:{marineAssetId:assetId,previousDuty:member.duty,duty:row.duty,revision:row.revision}},tx);
+   return {id:row.id,revision:row.revision,duty:row.duty,status:'DRAFT' as const,operationalReady:false};
+  });
+ }
+ async removeBoatCrewDraft(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input as Record<string,unknown>).some(key=>key!=='expectedRevision')||
+    !Number.isInteger((input as Record<string,unknown>).expectedRevision))
+   throw new BadRequestException('Current crew draft revision is required.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status)||member.revision!==(input as Record<string,unknown>).expectedRevision)
+    throw new ConflictException('Only a current unapproved crew draft can be removed by its owner.');
+   const assignments=await tx.crewAssignment.count({where:{accountId:member.accountId,trip:{marineAssetId:assetId},
+    status:{in:['WAITLISTED','PROPOSED','PENDING','ACCEPTED']}}});
+   if(assignments)throw new ConflictException('Active trip assignments must be resolved first.');
+   const row=await tx.marineCrewMember.update({where:{id:memberId},data:{status:'REMOVED',removedAt:new Date(),revision:{increment:1}}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_REMOVED',resource:'MarineCrewMember',resourceId:memberId,
+    metadata:{marineAssetId:assetId,previousStatus:member.status,preservedDocuments:true,revision:row.revision}},tx);
+   return {id:row.id,status:'REMOVED' as const,revision:row.revision,preservedHistory:true,operationalReady:false};
+  });
+ }
  async addBoatCrewDocument(actor:string,assetId:string,memberId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew document.');
   const body=input as Record<string,unknown>;
