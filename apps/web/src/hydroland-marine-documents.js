@@ -121,7 +121,8 @@
   "إعادة الطاقم للمركز": "Return crew for correction",
   "اعتماد الطاقم إداريًا": "Approve crew administratively",
   "رفض طلب الطاقم": "Reject crew application",
-  "مستندات الطاقم": "Crew documents"
+  "مستندات الطاقم": "Crew documents",
+  "اعتماد الطاقم ينتظر تحقق المؤهلات بحسب المهمة": "Crew approval awaits role-specific qualification verification"
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -321,7 +322,8 @@
           ${doc.hasFile?uiLocale.html`<button type="button" data-stage-crew-doc-access="${esc(doc.id)}" data-stage-crew-member="${esc(member.id)}">${uiLocale.label('عرض المستند')}</button>`:''}
         </div>`).join('')}
         <label>${uiLocale.label('سبب مراجعة الطاقم')}<textarea data-stage-crew-note maxlength="1000" required></textarea></label>
-        <div class="hl-marine-actions">${options.map(([value,label])=>uiLocale.html`<button type="button" data-stage-crew-action="${value}">${uiLocale.label(label)}</button>`).join('')}</div>
+        ${role==='admin'?uiLocale.html`<p class="hl-marine-note">${uiLocale.label('اعتماد الطاقم ينتظر تحقق المؤهلات بحسب المهمة')}</p>`:''}
+        <div class="hl-marine-actions">${options.map(([value,label])=>uiLocale.html`<button type="button" data-stage-crew-action="${value}" ${value==='APPROVE'?'disabled':''}>${uiLocale.label(label)}</button>`).join('')}</div>
       </article>`).join(''):uiLocale.html`<p class="hl-marine-note">${uiLocale.label('لا توجد وثائق بحرية بانتظار المراجعة.')}</p>`}
     </section>`;
   }
