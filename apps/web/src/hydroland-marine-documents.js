@@ -296,7 +296,7 @@
         if(view===generation)uiLocale.setText(form.querySelector('[role="status"]'),enabled?'تم منح تفويض التوصية':'تم سحب تفويض التوصية');
         return;
       }
-      if(form.matches('[data-marine-asset-form]')){
+      else if(form.matches('[data-marine-asset-form]')){
         const data=Object.fromEntries(fields);if(data.passengerCapacity)data.passengerCapacity=Number(data.passengerCapacity);else delete data.passengerCapacity;
         await request('/marine-operations/assets',{method:'POST',body:JSON.stringify(data)});
         document.dispatchEvent(new CustomEvent('hydroland:marine-assets-changed'));
