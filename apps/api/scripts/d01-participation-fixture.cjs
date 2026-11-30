@@ -58,7 +58,7 @@ async function participationFixture() {
   try {
     require('reflect-metadata');
     const { NestFactory } = require('@nestjs/core');
-    app = await NestFactory.create(load('app.module.js').AppModule, { logger: ['error'], abortOnError: false });
+    app = await NestFactory.create(load('app.module.js').AppModule, { logger: ['error'], abortOnError: false, rawBody: true });
     app.setGlobalPrefix('api/v1');
     app.useBodyParser('json', { limit: '15mb' });
     await app.listen(0, '127.0.0.1');

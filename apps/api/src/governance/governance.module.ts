@@ -1,3 +1,14 @@
+import { AcademyContentController } from './academy-content.controller';
+import { AcademyContentService } from './academy-content.service';
+import { AcademyCatalogController } from './academy-catalog.controller';
+import { AcademyCatalogService } from './academy-catalog.service';
+import { AcademyAssessmentController } from './academy-assessment.controller';
+import { AcademyAssessmentService } from './academy-assessment.service';
+import { AcademyLiveController, AcademyZoomWebhookController } from './academy-live.controller';
+import { AcademyLiveService } from './academy-live.service';
+import { AcademyZoomProvider } from './academy-zoom.provider';
+import { AcademyMediaController } from './academy-media.controller';
+import { AcademyMediaService } from './academy-media.service';
 import { TrainingSessionService } from './training-session.service';
 import { TrainingAssignmentService } from './training-assignment.service';
 import { Module } from '@nestjs/common';
@@ -19,8 +30,8 @@ import { TrainingStandardReadinessService } from './training-standard-readiness.
 
 @Module({
   imports: [AuditModule, AuthModule],
-  controllers: [TrainingController],
-  providers: [TrainingStandardReadinessService, TrainingCertificateService, TrainingCourseProgressService, TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService],
+  controllers: [TrainingController, AcademyContentController, AcademyCatalogController, AcademyAssessmentController, AcademyLiveController, AcademyZoomWebhookController, AcademyMediaController],
+  providers: [AcademyContentService, AcademyCatalogService, AcademyAssessmentService, AcademyLiveService, AcademyZoomProvider, AcademyMediaService, TrainingStandardReadinessService, TrainingCertificateService, TrainingCourseProgressService, TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService],
   exports: [TrainingSessionService, TrainingAssignmentService, PolicyEngineService, ApprovalEngineService, TrainingAuthorizationService, TrainingEligibilityService, TrainingWorkflowService, TrainingOperationsService, TrainingGovernanceService, TrainingRepositoryService, TrainingProfessionalProfileService, AuditModule],
 })
 export class GovernanceModule {}

@@ -2173,6 +2173,7 @@ enum TrainingSessionStatus {
 }
 
 model TrainingEnrollment {
+  academyContent AcademyEnrollmentBinding?
   participationCase ParticipationCase?
   id String @id @default(uuid())
   storeCourseOfferId String?
@@ -2445,6 +2446,7 @@ enum StoreProductKind {
 }
 
 model StoreCourseOffer {
+ academyCurricula AcademyCurriculumVersion[]
  saleDetails Json?
  id String @id @default(uuid())
  organizationId String
@@ -4027,4 +4029,244 @@ model TripReturnRecord {
   trip Trip @relation(fields:[tripId],references:[id],onDelete:Restrict)
   recordedBy Account @relation(fields:[recordedByAccountId],references:[id],onDelete:Restrict)
   @@index([recordedByAccountId])
+}
+
+model AcademyCurriculumVersion {
+  id String @id @default(uuid())
+  offerId String
+  catalogCourseId String?
+  catalogHash String?
+  centerOrganizationId String
+  courseCode String
+  version Int
+  title String
+  rightsReference String
+  rightsValidUntil DateTime
+  contentHash String
+  state String @default("DRAFT")
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  fileSafetyReference String?
+  reviewedAt DateTime?
+  revokedByAccountId String?
+  revokedAt DateTime?
+  revokeReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  offer StoreCourseOffer @relation(fields:[offerId], references:[id], onDelete:Restrict)
+  lessons AcademyLesson[]
+  bindings AcademyEnrollmentBinding[]
+  @@unique([offerId,version])
+  @@index([centerOrganizationId,state,createdAt], map:"AcademyCurriculum_center_state_created_idx")
+}
+
+model AcademyLesson {
+  id String @id @default(uuid())
+  curriculumVersionId String
+  sequence Int
+  title String
+  text String?
+  pdfBytes Bytes?
+  pdfHash String?
+  mediaAssetId String?
+  mediaHash String?
+  contentHash String
+  curriculum AcademyCurriculumVersion @relation(fields:[curriculumVersionId], references:[id], onDelete:Restrict)
+  acknowledgements AcademyLessonAcknowledgement[]
+  @@unique([curriculumVersionId,sequence])
+}
+
+model AcademyEnrollmentBinding {
+  enrollmentId String @id
+  curriculumVersionId String
+  boundByAccountId String
+  createdAt DateTime @default(now())
+  enrollment TrainingEnrollment @relation(fields:[enrollmentId], references:[id], onDelete:Restrict)
+  curriculum AcademyCurriculumVersion @relation(fields:[curriculumVersionId], references:[id], onDelete:Restrict)
+  acknowledgements AcademyLessonAcknowledgement[]
+  @@index([curriculumVersionId])
+}
+
+model AcademyLessonAcknowledgement {
+  id String @id @default(uuid())
+  enrollmentId String
+  lessonId String
+  studentAccountId String
+  contentHash String
+  acknowledgedAt DateTime @default(now())
+  binding AcademyEnrollmentBinding @relation(fields:[enrollmentId], references:[enrollmentId], onDelete:Restrict)
+  lesson AcademyLesson @relation(fields:[lessonId], references:[id], onDelete:Restrict)
+  @@unique([enrollmentId,lessonId])
+}
+
+
+model AcademyCatalogEntry {
+  id String @id
+  kind String
+  code String @unique
+  parentId String?
+  centerOrganizationId String?
+  courseCode String?
+  offerId String? @unique
+  state String @default("DRAFT")
+  revision Int @default(1)
+  latestRevisionId String?
+  publishedRevisionId String?
+  createdByAccountId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([kind,state,createdAt], map:"AcademyCatalog_kind_state_created_idx")
+}
+
+model AcademyCatalogRevision {
+  id String @id
+  entryId String
+  revision Int
+  title String
+  description String
+  definition Json
+  contentHash String
+  state String @default("DRAFT")
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([entryId,revision], map:"AcademyCatalog_entry_revision_key")
+}
+
+model AcademyMediaAsset {
+  id String @id @default(uuid())
+  catalogAgencyId String
+  centerOrganizationId String
+  title String
+  originalName String
+  mimeType String
+  byteSize Int
+  bytes Bytes
+  contentHash String
+  rightsReference String
+  rightsValidUntil DateTime
+  state String @default("DRAFT")
+  revision Int @default(1)
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  fileSafetyReference String?
+  reviewedAt DateTime?
+  revokedAt DateTime?
+  revokeReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([centerOrganizationId,state,createdAt], map:"AcademyMedia_center_state_created_idx")
+}
+
+model AcademyLiveClass {
+  id String @id
+  trainingSessionId String @unique
+  enrollmentId String
+  topic String
+  timezone String
+  state String @default("PLANNED")
+  revision Int @default(1)
+  sourceHash String
+  meetingId String? @unique
+  meetingUuid String?
+  joinUrl String?
+  providerState String @default("NOT_CONNECTED")
+  createdByAccountId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AcademyLiveOperation {
+  id String @id
+  liveClassId String
+  kind String
+  digest String
+  state String @default("RESERVED")
+  createdAt DateTime @default(now())
+  completedAt DateTime?
+}
+
+model AcademyLiveAttendance {
+  id String @id
+  liveClassId String
+  eventKey String @unique
+  accountId String
+  eventType String
+  occurredAt DateTime
+  meetingUuid String
+  createdAt DateTime @default(now())
+}
+
+model AcademyQuestionVersion {
+  id String @id
+  centerOrganizationId String
+  courseCode String
+  bankKey String
+  version Int
+  payload Json
+  contentHash String
+  state String @default("DRAFT")
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  reviewedAt DateTime?
+  closedByAccountId String?
+  closedAt DateTime?
+  closeReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([centerOrganizationId,bankKey,version], map:"AcademyQuestion_center_bank_version_key")
+  @@index([centerOrganizationId,courseCode,state], map:"AcademyQuestion_center_course_state_idx")
+}
+
+model AcademyExamVersion {
+  id String @id
+  curriculumVersionId String
+  centerOrganizationId String
+  courseCode String
+  examKey String
+  version Int
+  title String
+  curriculumHash String
+  config Json
+  questions Json
+  contentHash String
+  state String @default("DRAFT")
+  createdByAccountId String
+  reviewedByAccountId String?
+  reviewReference String?
+  reviewedAt DateTime?
+  closedByAccountId String?
+  closedAt DateTime?
+  closeReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([curriculumVersionId,examKey,version], map:"AcademyExam_curriculum_key_version_key")
+  @@index([centerOrganizationId,state], map:"AcademyExam_center_state_idx")
+}
+
+model AcademyExamAttempt {
+  id String @id
+  enrollmentId String
+  examVersionId String
+  studentAccountId String
+  attemptNumber Int
+  examHash String
+  status String @default("IN_PROGRESS")
+  startedAt DateTime @default(now())
+  expiresAt DateTime
+  submittedAt DateTime?
+  submitRequestId String? @unique(map:"AcademyAttempt_submitRequest_key")
+  submissionHash String?
+  answers Json?
+  scorePoints Int?
+  maxPoints Int?
+  percent Float?
+  passed Boolean?
+  @@unique([enrollmentId,examVersionId,attemptNumber], map:"AcademyAttempt_enrollment_exam_number_key")
+  @@index([studentAccountId,enrollmentId], map:"AcademyAttempt_student_enrollment_idx")
 }

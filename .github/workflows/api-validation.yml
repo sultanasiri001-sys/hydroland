@@ -393,6 +393,38 @@ jobs:
           name: d02-training-certification-evidence
           path: artifacts/d02-*
           if-no-files-found: warn
+      - name: D02 academy private curriculum HTTP and migration acceptance
+        env:
+          NODE_ENV: test
+          TZ: UTC
+          PGTZ: UTC
+          D01_DB_TEST_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+          D02_ACADEMY_DB_TEST_CONFIRM: DISPOSABLE_LOOPBACK_ONLY
+          D02_ACADEMY_EVIDENCE_FILE: artifacts/academy-http-acceptance.json
+          DATABASE_URL: postgresql://hydroland:hydroland@localhost:5433/participation_test_d01_d02_academy
+        run: |
+          set -o pipefail
+          mkdir -p artifacts
+          psql postgresql://hydroland:hydroland@localhost:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE participation_test_d01_d02_academy'
+          npm --workspace @hydroland/api exec -- prisma db push --skip-generate
+          node apps/api/scripts/bootstrap-equipment-runtime-schema.mjs
+          node apps/api/scripts/bootstrap-trip-weather-runtime-schema.mjs
+          node apps/api/scripts/bootstrap-messaging-runtime-schema.mjs
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20260930080000_audit_event_append_only/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261127010000_participation_source_eligibility/migration.sql
+          # Replace only empty academy tables in this disposable DB to exercise both forward migrations.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'DROP TABLE "AcademyLiveAttendance","AcademyLiveOperation","AcademyLiveClass","AcademyExamAttempt","AcademyExamVersion","AcademyQuestionVersion","AcademyLessonAcknowledgement","AcademyEnrollmentBinding","AcademyLesson","AcademyMediaAsset","AcademyCurriculumVersion","AcademyCatalogRevision","AcademyCatalogEntry" CASCADE'
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261129190000_academy_private_curriculum/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/prisma/migrations/20261129210000_academy_full_learning/migration.sql
+          node apps/api/scripts/academy-migration-identity-checks.cjs | tee artifacts/academy-migration-identities.log
+          node apps/api/scripts/d02-academy-http-checks.cjs
+      - name: Retain private academy migration and native HTTP evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d02-academy-private-content-evidence
+          path: artifacts/academy-*
+          if-no-files-found: warn
       - name: F01 asset passport lifecycle through native HTTP and original marine review
         env:
           CI: 'true'

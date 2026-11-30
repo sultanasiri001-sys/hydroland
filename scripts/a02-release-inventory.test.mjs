@@ -76,7 +76,7 @@ function evidence() {
 }
 const evaluate=e=>evaluateReleaseEvidence(inventory.policy,e,SHA,NOW);
 test('complete synthetic inventory evidence passes without production authorization',()=>{
-  const result=evaluate(evidence()); assert.equal(result.status,'PASS'); assert.equal(result.productionAuthorized,false); assert.equal(result.gates.length,28);
+  const result=evaluate(evidence()); assert.equal(result.status,'PASS'); assert.equal(result.productionAuthorized,false); assert.equal(result.gates.length,inventory.policy.required.length);
 });
 for (const [index,rule] of inventory.policy.required.entries()) {
   test(`missing workflow blocks: ${rule.path}`,()=>{const e=evidence();e.workflow_runs.splice(index,1);e.total_count--;assert.equal(evaluate(e).status,'BLOCKED');});
@@ -140,3 +140,40 @@ test('A03 focused guards are covered by the mandatory API critical step',()=>{
   changed[path].jobs.build.steps=changed[path].jobs.build.steps.filter(s=>s.name!==step.name);
   assert(validateReleaseInventory(inventory,changed).errors.some(e=>e.path===path&&e.code==='MISSING_OR_DUPLICATE_CRITICAL_SOURCE_STEP'));
 });
+
+const academyPath='.github/workflows/academy-validation.yml';
+const academyCriticalSteps=[
+  'Forward migrations, original admission, private learning and provider lifecycle',
+  'Actual No-Code author, independent reviewer and learner browser journeys',
+];
+test('academy acceptance is a required registered gate with both unconditional critical steps and no production authorization',()=>{
+  assert.equal(inventory.status,'PROPOSED_NOT_ADOPTED');
+  assert.equal(inventory.policy.required.length,29);
+  const classification=inventory.workflows.find(entry=>entry.path===academyPath);
+  assert.equal(classification.disposition,'required');
+  const rule=inventory.policy.required.find(entry=>entry.path===academyPath);
+  assert.equal(rule.workflowId,434992301);
+  assert.deepEqual(rule.jobs,['academy']);
+  assert.deepEqual(rule.criticalSteps,{academy:academyCriticalSteps});
+  assert.deepEqual(sources[academyPath].on.push,{branches:['main']});
+  assert.equal(Object.hasOwn(sources[academyPath].on,'pull_request'),true);
+  const result=evaluate(evidence());assert.equal(result.status,'PASS');assert.equal(result.productionAuthorized,false);
+});
+for(const name of academyCriticalSteps){
+  for(const change of ['missing','conditional','optional'])test(`academy source blocks ${change} critical step: ${name}`,()=>{
+    const changed=copy(sources),job=changed[academyPath].jobs.academy;
+    if(change==='missing')job.steps=job.steps.filter(step=>step.name!==name);
+    else job.steps.find(step=>step.name===name)[change==='conditional'?'if':'continue-on-error']=true;
+    const result=validateReleaseInventory(inventory,changed);
+    assert.equal(result.status,'BLOCKED');assert.equal(result.productionAuthorized,false);
+    assert(result.errors.some(error=>error.path===academyPath));
+  });
+  for(const outcome of ['missing','cancelled'])test(`academy evidence blocks ${outcome} critical step despite successful job: ${name}`,()=>{
+    const index=inventory.policy.required.findIndex(rule=>rule.path===academyPath),e=evidence(),job=e.jobs[index+100].jobs.find(value=>value.name==='academy');
+    assert.equal(job.conclusion,'success');
+    if(outcome==='missing')job.steps=job.steps.filter(step=>step.name!==name);
+    else job.steps.find(step=>step.name===name).conclusion=outcome;
+    const result=evaluate(e),gate=result.gates.find(value=>value.path===academyPath);
+    assert.equal(result.status,'BLOCKED');assert.equal(result.productionAuthorized,false);assert.equal(gate.status,'BLOCKED');
+  });
+}

@@ -7,9 +7,9 @@ import { DatabaseService } from '../database/database.service';
 import { AuditService } from '../audit/audit.service';
 import { TrainingAuthorizationService } from './training-authorization.service';
 import { hasInstructorCenterAccess } from './training-center-scope';
-import { assertStandardSupervisionAvailable, assertTrainingStandardReady, standardRequest } from './training-standard-store';
+import { assertStandardSupervisionAvailable, assertTrainingStandardReady, standardRequest, trainingStandardContextChoices } from './training-standard-store';
 
-const recordSelection={id:true,status:true,certificate:{select:{id:true}},sessions:{orderBy:{startsAt:'asc' as const},select:{id:true,instructorAccountId:true,status:true,startsAt:true,endsAt:true,updatedAt:true,evidence:true}}} satisfies Prisma.TrainingRecordSelect;
+const recordSelection={id:true,status:true,stages:{select:{id:true,stageType:true,deliveryMode:true,sequence:true}},certificate:{select:{id:true}},sessions:{orderBy:{startsAt:'asc' as const},select:{id:true,instructorAccountId:true,status:true,startsAt:true,endsAt:true,updatedAt:true,evidence:true}}} satisfies Prisma.TrainingRecordSelect;
 type SessionState={status:string;startsAt:Date;evidence:Prisma.JsonValue|null};
 const hasEvidence=(value:Prisma.JsonValue|null)=>value!==null&&(typeof value!=='object'||Object.keys(value).some(key=>key!=='trainingStandardContext'));
 const movableSession=(row:SessionState,now:Date)=>row.status==='SCHEDULED'&&row.startsAt>now&&!hasEvidence(row.evidence);
@@ -51,15 +51,17 @@ export class TrainingAssignmentService {
    const center=await this.center(tx,accountId),now=new Date();
    const anchor=cursor?await tx.trainingEnrollment.findFirst({where:{id:cursor,centerOrganizationId:center.id},select:{id:true,enrolledAt:true}}):null;
    if(cursor&&!anchor)throw new NotFoundException('الصفحة غير موجودة في المركز.');
-   const rows=await tx.trainingEnrollment.findMany({where:{centerOrganizationId:center.id,...(anchor?{OR:[{enrolledAt:{lt:anchor.enrolledAt}},{enrolledAt:anchor.enrolledAt,id:{lt:anchor.id}}]}:{})},select:{id:true,studentAccountId:true,instructorAccountId:true,courseCode:true,status:true,enrolledAt:true,updatedAt:true,record:{select:recordSelection}},orderBy:[{enrolledAt:'desc'},{id:'desc'}],take:51});
+   const rows=await tx.trainingEnrollment.findMany({where:{centerOrganizationId:center.id,...(anchor?{OR:[{enrolledAt:{lt:anchor.enrolledAt}},{enrolledAt:anchor.enrolledAt,id:{lt:anchor.id}}]}:{})},select:{id:true,studentAccountId:true,instructorAccountId:true,courseCode:true,status:true,enrolledAt:true,updatedAt:true,metadata:true,storeCourseOfferId:true,centerOrganizationId:true,record:{select:recordSelection}},orderBy:[{enrolledAt:'desc'},{id:'desc'}],take:51});
    const page=rows.slice(0,50);
+   const contexts=await Promise.all(page.map(row=>standardRequest(()=>trainingStandardContextChoices(tx,row))));
+   const contextById=new Map(page.map((row,index)=>[row.id,contexts[index]]));
    const members=await tx.organizationMember.findMany({where:{organizationId:center.id,status:'ACTIVE',role:{in:['OWNER','ADMIN','INSTRUCTOR']},account:{status:'ACTIVE',roleAssignments:{some:{role:'INSTRUCTOR',status:'ACTIVE'}}}},select:{accountId:true,account:{select:{person:{select:{firstName:true,lastName:true}}}}},orderBy:{createdAt:'asc'}});
    const ids=[...new Set(page.flatMap(row=>[row.studentAccountId,...(row.instructorAccountId?[row.instructorAccountId]:[]),...(row.record?.sessions.map(item=>item.instructorAccountId)??[])]))];
    const accounts=await tx.account.findMany({where:{id:{in:ids}},select:{id:true,person:{select:{firstName:true,lastName:true}}}});
    const name=(person:{firstName:string;lastName:string|null})=>[person.firstName,person.lastName].filter(Boolean).join(' ').trim()||'مستخدم';
    const names=new Map(accounts.map(row=>[row.id,name(row.person)])),eligibleIds=new Set(members.map(row=>row.accountId));
    const instructor=(id:string|null)=>id?{accountId:id,displayName:names.get(id)||'مدرب سابق',eligible:eligibleIds.has(id)}:null;
-   return {center:{displayName:center.displayName},timeZone:'Asia/Riyadh',instructors:members.map(row=>({accountId:row.accountId,displayName:name(row.account.person)})),enrollments:page.map(row=>({id:row.id,courseCode:row.courseCode,status:row.status,enrolledAt:row.enrolledAt,updatedAt:row.updatedAt,student:{displayName:names.get(row.studentAccountId)||'متدرب'},instructor:instructor(row.instructorAccountId),canCreateSession:courseSchedulable(row),canAssign:mutableEnrollment(row)&&!row.record?.sessions.some(item=>openSession(item,now)),record:row.record?{id:row.record.id,status:row.record.status,sessions:row.record.sessions.map(item=>({id:item.id,status:item.status,startsAt:item.startsAt,endsAt:item.endsAt,updatedAt:item.updatedAt,instructor:instructor(item.instructorAccountId),...sessionControls(row,item,now,operationalPolicy),canAssign:mutableEnrollment(row)&&movableSession(item,now)}))}:null})),nextCursor:rows.length>50?page[page.length-1].id:null};
+   return {center:{displayName:center.displayName},timeZone:'Asia/Riyadh',instructors:members.map(row=>({accountId:row.accountId,displayName:name(row.account.person)})),enrollments:page.map(row=>({id:row.id,courseCode:row.courseCode,status:row.status,enrolledAt:row.enrolledAt,updatedAt:row.updatedAt,trainingContext:contextById.get(row.id),student:{displayName:names.get(row.studentAccountId)||'متدرب'},instructor:instructor(row.instructorAccountId),canCreateSession:courseSchedulable(row),canAssign:mutableEnrollment(row)&&!row.record?.sessions.some(item=>openSession(item,now)),record:row.record?{id:row.record.id,status:row.record.status,stages:row.record.stages,sessions:row.record.sessions.map(item=>({id:item.id,status:item.status,startsAt:item.startsAt,endsAt:item.endsAt,updatedAt:item.updatedAt,instructor:instructor(item.instructorAccountId),...sessionControls(row,item,now,operationalPolicy),canAssign:mutableEnrollment(row)&&movableSession(item,now)}))}:null})),nextCursor:rows.length>50?page[page.length-1].id:null};
   });
  }
 
