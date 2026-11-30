@@ -113,3 +113,42 @@ test('boat operator registers marine asset and license attachment, center forwar
   await expect(slot('PERIODIC_INSPECTION').locator('[data-document-state="missing"]')).toHaveText('لم يُرفع');
   await expect(slot('COMMUNICATIONS_LICENSE').locator('[data-document-state="complete"]')).toHaveText('مكتمل');
 });
+
+test('boat owner registers an existing crew account as an unapproved draft without invoking document upload',async({page})=>{
+  const profile={id:'boat-crew-owner',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'boat-crew-role',role:'BOAT_OWNER',status:'ACTIVE'}],person:{firstName:'Boat',lastName:'Owner',phone:null,professional:null}};
+  const membership={id:'boat-crew-member',organizationId:'boat-crew-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'boat-crew-org',displayName:'مشغل قوارب تجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
+  const boat={id:'boat-crew-asset',organizationId:membership.organizationId,name:'قارب طاقم تجريبي',assetType:'DIVE_BOAT',status:'DRAFT',documents:[],maintenance:[],updatedAt:new Date().toISOString()};
+  const crew=[];let registered=0,documentUploads=0;
+  await page.route(/\/api\/v1\/me$/,route=>json(route,profile));
+  await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
+  await page.route(/\/api\/v1\/organizations\/mine$/,route=>json(route,[membership]));
+  await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/overview\/mine$/,route=>json(route,{generatedAt:new Date().toISOString(),metrics:{activeAssets:0,scheduledTrips:0,openMaintenance:0,confirmedBookings:0}}));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/mine$/,route=>json(route,[boat]));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew$/,route=>{
+    if(route.request().method()==='GET')return json(route,crew);
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({email:'crew@example.invalid',duty:'CAPTAIN'});
+    registered++;const row={id:'crew-draft-one',marineAssetId:boat.id,duty:'CAPTAIN',status:'DRAFT',revision:1,operationalReady:false,documents:[]};
+    crew.push(row);return json(route,row,201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/documents$/,route=>{
+    documentUploads++;return json(route,{message:'unexpected document upload'},400);
+  });
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandProfile&&window.HydrolandMarineDocuments));
+  await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','boat-crew-access');sessionStorage.setItem('hl-refresh-token','boat-crew-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
+  await openWorkspaceSwitcher(page);await page.locator('#role-dialog [data-role="boat"]').click();
+  await page.locator('.hl-role-dashboard[data-role="boat"] [data-action-label="المستندات والتراخيص"]').click();
+  const crewCard=page.locator('#hl-marine-documents [data-boat-crew="boat-crew-asset"]');
+  await expect(crewCard).toContainText('طاقم القارب');
+  await crewCard.locator('[name="email"]').fill('crew@example.invalid');
+  await crewCard.locator('[name="duty"]').selectOption('CAPTAIN');
+  await crewCard.getByRole('button',{name:'إضافة عضو طاقم'}).click();
+  await expect.poll(()=>registered).toBe(1);
+  await expect(crewCard).toContainText('DRAFT');
+  await expect(crewCard).toContainText('مسودّة فقط');
+  expect(documentUploads).toBe(0);
+  expect(crew[0].operationalReady).toBe(false);
+});
