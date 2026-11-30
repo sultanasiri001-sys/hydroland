@@ -42,8 +42,8 @@ export class MarineOperationsService{
  private async requireOwnedAsset(accountId:string,marineAssetId:string,write=false,tx:Prisma.TransactionClient=this.db){
   const asset=await tx.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true,organizationId:true,status:true}});
   if(!asset)throw new NotFoundException('Marine asset not found.');
-  if(write&&asset.status==='RETIRED')throw new ConflictException('Retired marine assets are read-only.');
   await this.requireMember(accountId,asset.organizationId,write,tx);
+  if(write&&asset.status==='RETIRED')throw new ConflictException('Retired marine assets are read-only.');
   return asset;
  }
  private parseExpiry(value?:string){if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))throw new BadRequestException('Invalid document expiry date.');return date;}
