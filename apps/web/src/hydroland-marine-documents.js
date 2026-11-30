@@ -104,7 +104,11 @@
   "مستند PDF للطاقم": "Crew PDF document",
   "رفع ملف الطاقم": "Upload crew file",
   "عرض المستند": "View document",
-  "اختر ملف PDF فقط": "Choose a PDF document"
+  "اختر ملف PDF فقط": "Choose a PDF document",
+  "تعديل مهمة عضو الطاقم": "Update crew duty",
+  "حفظ التعديل": "Save correction",
+  "إزالة عضو الطاقم": "Remove crew member",
+  "هل تريد إزالة عضو الطاقم المسودّة من القارب؟ ستبقى وثائقه وسجلاته محفوظة.": "Remove this draft crew member? Their documents and history will remain saved."
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -220,6 +224,15 @@
     return uiLocale.html`<article class="hl-marine-asset" data-crew-member-card="${esc(member.id)}">
       <strong>${esc(member.memberName||member.memberEmail||member.id)} · ${esc(member.duty)} · ${esc(member.status)}</strong><p class="hl-marine-note">${esc(member.memberEmail||'')}${member.memberPhone?' · '+esc(member.memberPhone):''}</p>
       <p class="hl-marine-note">${uiLocale.label('بانتظار استكمال المستندات والمراجعة')}</p>
+      ${asset.status!=='RETIRED'&&['DRAFT','RETURNED'].includes(member.status)?uiLocale.html`<div class="hl-marine-actions">
+        <form class="hl-marine-form" data-crew-correct data-crew-member="${esc(member.id)}" data-crew-revision="${esc(member.revision)}">
+          <label>${uiLocale.label('تعديل مهمة عضو الطاقم')}<select name="duty">
+            ${[['CAPTAIN','الربان'],['CREW','فرد طاقم'],['ENGINEER','المهندس'],['GUIDE','المرشد']].map(([key,label])=>uiLocale.html`<option value="${key}" ${member.duty===key?'selected':''}>${uiLocale.label(label)}</option>`).join('')}
+          </select></label><button type="submit">${uiLocale.label('حفظ التعديل')}</button>
+        </form>
+        <form data-crew-remove data-crew-member="${esc(member.id)}" data-crew-revision="${esc(member.revision)}">
+          <button type="submit">${uiLocale.label('إزالة عضو الطاقم')}</button>
+        </form></div>`:''}
       <div class="hl-marine-slots">${Object.keys(crewDocNames).map(type=>crewDocumentSlot(asset,member,type)).join('')}</div>
     </article>`;
   }
@@ -320,7 +333,16 @@
     const asset=form.closest('[data-marine-asset]'),root=asset&&'/marine-operations/assets/'+encodeURIComponent(asset.dataset.marineAsset);
     button.disabled=true;
     try{
-      if(form.matches('[data-crew-doc-upload]')){
+      if(form.matches('[data-crew-correct]')){
+        if(!root)throw new Error('Missing boat context');
+        await request(root+'/crew/'+encodeURIComponent(form.dataset.crewMember),{method:'PATCH',
+          body:JSON.stringify({duty:fields.get('duty'),expectedRevision:Number(form.dataset.crewRevision)})});
+      }else if(form.matches('[data-crew-remove]')){
+        if(!root)throw new Error('Missing boat context');
+        if(!window.confirm(uiLocale.t('هل تريد إزالة عضو الطاقم المسودّة من القارب؟ ستبقى وثائقه وسجلاته محفوظة.')))return;
+        await request(root+'/crew/'+encodeURIComponent(form.dataset.crewMember)+'/remove',{method:'POST',
+          body:JSON.stringify({expectedRevision:Number(form.dataset.crewRevision)})});
+      }else if(form.matches('[data-crew-doc-upload]')){
         if(!root)throw new Error('Missing boat context');
         const file=fields.get('file');
         if(!(file instanceof File)||file.type!=='application/pdf'||!file.name.toLowerCase().endsWith('.pdf'))throw new Error(uiLocale.t('اختر ملف PDF فقط'));
