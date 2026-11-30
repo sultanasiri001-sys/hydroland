@@ -1,6 +1,7 @@
 (()=>{
   // Authored interface messages only. Account, provider and document values remain opaque.
   const uiLocale=window.HydrolandI18n?.createScope("messages", {
+  "عرض أحدث الرسائل": "Show latest messages",
   "تسجيل الصوت": "Record audio",
   "إيقاف التسجيل": "Stop recording",
   "ملف صوت WAV": "WAV audio file",
@@ -146,6 +147,21 @@
       article.appendChild(button);
     }
   }
+  function offerLatestPage(conversation){
+    const host=state.dialog.querySelector('[data-message-participants]');
+    if(host.querySelector('[data-show-latest-messages]'))return;
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.showLatestMessages='';
+    uiLocale.setText(button,'عرض أحدث الرسائل');
+    button.addEventListener('click',()=>{
+      if(state.current===conversation)void openConversation(conversation.id);
+    });
+    const stream=state.dialog.querySelector('[data-message-stream]');
+    const anchor=readMessageAnchor(stream),oldTop=stream.scrollTop,oldHeight=stream.scrollHeight;
+    host.appendChild(button);
+    restoreMessageAnchor(stream,anchor,oldTop,oldHeight);
+  }
   async function requestThread(path,conversationId,revision){
     try{return await request(path)}
     catch(error){
@@ -199,6 +215,11 @@
         if(active(revision)&&state.current===conversation&&!state.historyLoading){
           if(conversation.historyExpanded&&fresh.messages?.length){
             const overlap=conversation.messages.findIndex(message=>message.id===fresh.messages[0].id);
+            if(overlap<0&&fresh.hasMore&&fresh.olderCursor){
+              // Disjoint pages have an unknown gap. Keep the reader's place until they select the newest page.
+              offerLatestPage(conversation);
+              return state.conversations;
+            }
             if(overlap>=0){
               const freshIds=new Set(fresh.messages.map(message=>message.id));
               const earlier=conversation.messages.slice(0,overlap).filter(message=>!freshIds.has(message.id));
@@ -287,3 +308,4 @@
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()});setInterval(()=>{if(document.visibilityState==='visible')void refreshMessageIndicators()},60000);
   window.HydrolandMessages={open,reload:load,openConversation,refreshIndicators:refreshMessageIndicators,refreshAudioPolicy};
 })();
+

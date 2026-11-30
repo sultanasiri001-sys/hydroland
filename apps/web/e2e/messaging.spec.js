@@ -304,3 +304,31 @@ test('list authorization denial clears cached conversation history while a trans
   await expect(dialog.locator('[data-conversation-id]')).toHaveCount(2);
   await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
 });
+
+test('a disjoint latest page keeps the expanded history until the reader chooses the latest messages',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  const older=dialog.locator('[data-load-older-messages]');
+  const items=dialog.locator('[data-message-id]');
+  await older.click();
+  await expect(items).toHaveCount(400);
+  await older.click();
+  await expect(items).toHaveCount(401);
+  const anchor=dialog.locator('[data-message-id="history-a-202"]');
+  await anchor.scrollIntoViewIfNeeded();
+  const before=await anchor.evaluate(el=>el.getBoundingClientRect().top);
+  const last=control.messages.at(-1);
+  for(let n=402;n<=602;n++)control.messages.push({...last,id:'history-a-'+n,body:'History message '+n});
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(items).toHaveCount(401);
+  expect(Math.abs(before-await anchor.evaluate(el=>el.getBoundingClientRect().top))).toBeLessThan(2);
+  await dialog.locator('[data-show-latest-messages]').click();
+  await expect(items).toHaveCount(200);
+  await expect(dialog.locator('[data-message-id="history-a-602"]')).toBeVisible();
+  for(const count of [400,600,602]){
+    await older.click();
+    await expect(items).toHaveCount(count);
+  }
+  expect(await items.evaluateAll(rows=>new Set(rows.map(row=>row.dataset.messageId)).size)).toBe(602);
+});
