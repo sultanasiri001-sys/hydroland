@@ -108,7 +108,13 @@
   "تعديل مهمة عضو الطاقم": "Update crew duty",
   "حفظ التعديل": "Save correction",
   "إزالة عضو الطاقم": "Remove crew member",
-  "هل تريد إزالة عضو الطاقم المسودّة من القارب؟ ستبقى وثائقه وسجلاته محفوظة.": "Remove this draft crew member? Their documents and history will remain saved."
+  "هل تريد إزالة عضو الطاقم المسودّة من القارب؟ ستبقى وثائقه وسجلاته محفوظة.": "Remove this draft crew member? Their documents and history will remain saved.",
+  "إرسال الطاقم للمراجعة": "Submit crew for review",
+  "يلزم رفع الرخصة والمؤهلات والعقد قبل الإرسال": "Upload license, qualifications and contract before submitting",
+  "مراجعة طاقم القوارب": "Review boat crew",
+  "الموافقة الأولية والإحالة": "Preliminary approval and forward",
+  "إعادة الطاقم للتصحيح": "Return crew for correction",
+  "سبب مراجعة الطاقم": "Crew review reason"
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -234,6 +240,11 @@
           <button type="submit">${uiLocale.label('إزالة عضو الطاقم')}</button>
         </form></div>`:''}
       <div class="hl-marine-slots">${Object.keys(crewDocNames).map(type=>crewDocumentSlot(asset,member,type)).join('')}</div>
+      ${['DRAFT','RETURNED'].includes(member.status)&&asset.status!=='RETIRED'?uiLocale.html`<form class="hl-marine-form" data-crew-submit data-crew-member="${esc(member.id)}" data-crew-revision="${esc(member.revision)}">
+        <p class="hl-marine-note">${uiLocale.label('يلزم رفع الرخصة والمؤهلات والعقد قبل الإرسال')}</p>
+        <button type="submit" ${Object.keys(crewDocNames).every(kind=>(member.documents||[]).some(doc=>doc.documentType===kind&&doc.hasFile&&(!doc.expiresAt||Date.parse(doc.expiresAt)>Date.now())))?'':'disabled'}>
+          ${uiLocale.label('إرسال الطاقم للمراجعة')}</button>
+      </form>`:''}
     </article>`;
   }
   function crewPanel(asset){
@@ -333,7 +344,10 @@
     const asset=form.closest('[data-marine-asset]'),root=asset&&'/marine-operations/assets/'+encodeURIComponent(asset.dataset.marineAsset);
     button.disabled=true;
     try{
-      if(form.matches('[data-crew-correct]')){
+      if(form.matches('[data-crew-submit]')){
+        if(!root)throw new Error('Missing boat context');
+        await request(root+'/crew/'+encodeURIComponent(form.dataset.crewMember)+'/submit',{method:'POST',body:JSON.stringify({expectedRevision:Number(form.dataset.crewRevision)})});
+      }else if(form.matches('[data-crew-correct]')){
         if(!root)throw new Error('Missing boat context');
         await request(root+'/crew/'+encodeURIComponent(form.dataset.crewMember),{method:'PATCH',
           body:JSON.stringify({duty:fields.get('duty'),expectedRevision:Number(form.dataset.crewRevision)})});
