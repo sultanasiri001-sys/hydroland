@@ -34,6 +34,15 @@ export class MarineOperationsController{
  @Get('center/crew/pending') centerCrewPending(@Req()req:{auth:{accountId:string}}){return this.marine.pendingBoatCrewCenterReviews(req.auth.accountId)}
  @Post('center/crew/:memberId/decision') centerCrewDecision(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Body()body:unknown){return this.marine.centerCrewDecision(req.auth.accountId,memberId,body)}
  @Get('center/crew/:memberId/documents/:documentId/access') centerCrewDocumentAccess(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Param('documentId')documentId:string){return this.marine.crewCenterDocumentAccess(req.auth.accountId,memberId,documentId)}
+ @Get('operations/crew/pending') operationsCrewPending(@Req()req:{auth:{accountId:string}}){return this.marine.pendingBoatCrewStage(req.auth.accountId,'OPERATIONS')}
+ @Post('operations/crew/:memberId/decision') operationsCrewDecision(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Body()body:unknown){return this.marine.crewStageDecision(req.auth.accountId,memberId,body,'OPERATIONS')}
+ @Get('operations/crew/:memberId/documents/:documentId/access') operationsCrewFile(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Param('documentId')documentId:string){return this.marine.crewStageDocumentAccess(req.auth.accountId,memberId,documentId,'OPERATIONS')}
+ @UseGuards(AdminGuard)
+ @Get('admin/crew/pending') platformCrewPending(@Req()req:{auth:{accountId:string}}){return this.marine.pendingBoatCrewStage(req.auth.accountId,'PLATFORM')}
+ @UseGuards(AdminGuard)
+ @Post('admin/crew/:memberId/decision') platformCrewDecision(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Body()body:unknown){return this.marine.crewStageDecision(req.auth.accountId,memberId,body,'PLATFORM')}
+ @UseGuards(AdminGuard)
+ @Get('admin/crew/:memberId/documents/:documentId/access') platformCrewFile(@Req()req:{auth:{accountId:string}},@Param('memberId')memberId:string,@Param('documentId')documentId:string){return this.marine.crewStageDocumentAccess(req.auth.accountId,memberId,documentId,'PLATFORM')}
  @Get('center/documents/pending') centerPending(@Req() req:{auth:{accountId:string}}){return this.marine.pendingDocuments(req.auth.accountId,'CENTER')}
  @Get('center/documents/:documentId/access') centerFile(@Req() req:{auth:{accountId:string}},@Param('documentId') id:string){return this.marine.reviewerDocumentAccess(req.auth.accountId,id,'CENTER')}
  @Post('center/documents/:documentId/decision') centerDecision(@Req() req:{auth:{accountId:string}},@Param('documentId') id:string,@Body() body:unknown){return this.marine.decideDocument(req.auth.accountId,id,body,'CENTER')}
