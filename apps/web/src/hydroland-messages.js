@@ -204,6 +204,8 @@
     }catch(error){
       // A pending request or a transient failure cannot renew permission to display the cache.
       if(sameSession()&&revision>state.lastAuthorizedListRevision&&[401,403].includes(error.status)){
+        // Invalidate every list request already started before this denial was observed.
+        state.listRevision++;
         resetConversation();state.conversations=[];
         if(state.dialog)renderList();updateMessageIndicators(0);
       }
