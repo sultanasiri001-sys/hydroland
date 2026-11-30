@@ -97,7 +97,14 @@
   "مسودّة فقط — ليست تصريح تشغيل أو اعتماد طاقم": "Draft only — not operational clearance or crew approval",
   "بانتظار استكمال المستندات والمراجعة": "Awaiting documents and independent review",
   "يلزم ربط حساب العضو بالجهة البحرية أولًا": "The crew account must first be an active member of this marine operator",
-  "لا يوجد أفراد طاقم مسجلون لهذا القارب": "No crew members registered for this boat"
+  "لا يوجد أفراد طاقم مسجلون لهذا القارب": "No crew members registered for this boat",
+  "رخصة عضو الطاقم": "Crew license",
+  "مؤهلات عضو الطاقم": "Crew qualifications",
+  "عقد عضو الطاقم": "Crew contract",
+  "مستند PDF للطاقم": "Crew PDF document",
+  "رفع ملف الطاقم": "Upload crew file",
+  "عرض المستند": "View document",
+  "اختر ملف PDF فقط": "Choose a PDF document"
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -190,6 +197,32 @@
     </section>`;
   }
 
+  const crewDocNames={CREW_LICENSE:'رخصة عضو الطاقم',QUALIFICATION:'مؤهلات عضو الطاقم',CONTRACT:'عقد عضو الطاقم'};
+  function crewDocumentSlot(asset,member,type){
+    const docs=(member.documents||[]).filter(doc=>doc.documentType===type);
+    return uiLocale.html`<section class="hl-marine-slot" data-crew-doc-slot="${esc(type)}">
+      <h5>${uiLocale.label(crewDocNames[type])}</h5>
+      ${docs.map(doc=>uiLocale.html`<div class="hl-marine-record">
+        <p>${esc(doc.originalName||'PDF')} · ${esc(doc.status)} · ${esc(doc.referenceNumber||'')}</p>
+        ${doc.hasFile?uiLocale.html`<button type="button" data-crew-document-access="${esc(doc.id)}" data-crew-member="${esc(member.id)}" data-crew-asset="${esc(asset.id)}">${uiLocale.label('عرض المستند')}</button>`:''}
+      </div>`).join('')}
+      ${['DRAFT','RETURNED'].includes(member.status)?uiLocale.html`<details><summary>${uiLocale.label('رفع ملف الطاقم')}</summary>
+        <form class="hl-marine-form" data-crew-doc-upload data-crew-member="${esc(member.id)}">
+          <input name="documentType" type="hidden" value="${esc(type)}">
+          <label>${uiLocale.label('الرقم المرجعي')}<input name="referenceNumber" maxlength="120"></label>
+          <label>${uiLocale.label('تاريخ الانتهاء')}<input name="expiresAt" type="date"></label>
+          <label>${uiLocale.label('مستند PDF للطاقم')}<input name="file" type="file" accept="application/pdf,.pdf" required></label>
+          <button type="submit">${uiLocale.label('رفع ملف الطاقم')}</button>
+        </form></details>`:''}
+    </section>`;
+  }
+  function crewMemberCard(asset,member){
+    return uiLocale.html`<article class="hl-marine-asset" data-crew-member-card="${esc(member.id)}">
+      <strong>${esc(member.duty)} · ${esc(member.status)}</strong>
+      <p class="hl-marine-note">${uiLocale.label('بانتظار استكمال المستندات والمراجعة')}</p>
+      <div class="hl-marine-slots">${Object.keys(crewDocNames).map(type=>crewDocumentSlot(asset,member,type)).join('')}</div>
+    </article>`;
+  }
   function crewPanel(asset){
     const membership=state.memberships.find(m=>m.organization.id===asset.organizationId);
     if(membership?.organization.kind!=='MARINE_OPERATOR'||membership.role!=='OWNER')return '';
@@ -197,7 +230,7 @@
     return uiLocale.html`<section class="hl-marine-card" data-boat-crew="${esc(asset.id)}">
       <h4>${uiLocale.label('طاقم القارب')}</h4>
       <p class="hl-marine-note">${uiLocale.label('مسودّة فقط — ليست تصريح تشغيل أو اعتماد طاقم')}</p>
-      ${crew.length?crew.map(member=>uiLocale.html`<p>${esc(member.duty)} · ${esc(member.status)} · ${uiLocale.label('بانتظار استكمال المستندات والمراجعة')}</p>`).join(''):
+      ${crew.length?crew.map(member=>crewMemberCard(asset,member)).join(''):
         uiLocale.html`<p class="hl-marine-note">${uiLocale.label('لا يوجد أفراد طاقم مسجلون لهذا القارب')}</p>`}
       <p class="hl-marine-note">${uiLocale.label('يلزم ربط حساب العضو بالجهة البحرية أولًا')}</p>
       ${asset.status==='RETIRED'||asset.status==='OUT_OF_SERVICE'?'':uiLocale.html`<form class="hl-marine-form" data-crew-register>
@@ -287,7 +320,14 @@
     const asset=form.closest('[data-marine-asset]'),root=asset&&'/marine-operations/assets/'+encodeURIComponent(asset.dataset.marineAsset);
     button.disabled=true;
     try{
-      if(form.matches('[data-crew-register]')){
+      if(form.matches('[data-crew-doc-upload]')){
+        if(!root)throw new Error('Missing boat context');
+        const file=fields.get('file');
+        if(!(file instanceof File)||file.type!=='application/pdf'||!file.name.toLowerCase().endsWith('.pdf'))throw new Error(uiLocale.t('اختر ملف PDF فقط'));
+        const data={documentType:fields.get('documentType'),referenceNumber:fields.get('referenceNumber'),expiresAt:fields.get('expiresAt'),...await attachment(file)};
+        if(view!==generation)return;
+        await request(root+'/crew/'+encodeURIComponent(form.dataset.crewMember)+'/documents',{method:'POST',body:JSON.stringify(data)});
+      }else if(form.matches('[data-crew-register]')){
         if(!root)throw new Error('Missing boat context');
         await request(root+'/crew',{method:'POST',body:JSON.stringify({email:String(fields.get('email')||'').trim(),duty:fields.get('duty')})});
       }else if(form.matches('[data-marine-delegate]')){
@@ -314,11 +354,14 @@
     }catch(error){if(view===generation)alert(error.message)}finally{button.disabled=false}
   });
   content.addEventListener('click',async event=>{
-    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision]');if(!button)return;
+    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision],[data-crew-document-access]');if(!button)return;
     const view=generation,queue='/marine-operations/'+state.role+'/documents/';
     const card=button.closest('[data-marine-doc]');button.disabled=true;
     try{
-      if(button.dataset.marineDecision){
+      if(button.dataset.crewDocumentAccess){
+        const path='/marine-operations/assets/'+encodeURIComponent(button.dataset.crewAsset)+'/crew/'+encodeURIComponent(button.dataset.crewMember)+'/documents/'+encodeURIComponent(button.dataset.crewDocumentAccess)+'/access';
+        const access=await request(path);if(view===generation)window.open(access.url,'_blank','noopener,noreferrer');
+      }else if(button.dataset.marineDecision){
         const outcome=button.dataset.marineDecision,note=card.querySelector('[data-review-note]').value.trim();
         if(['RECOMMEND','REJECTED','ON_HOLD','RETURNED'].includes(outcome)&&!note)throw new Error(uiLocale.t('سبب القرار مطلوب'));
         const doc=state.pending.find(d=>d.id===card.dataset.marineDoc);
