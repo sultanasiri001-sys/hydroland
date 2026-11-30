@@ -96,7 +96,7 @@ try{
  const retired=await ok(vesselOwner,retirePath,'POST');
  assert.equal(retired.status,'RETIRED');assert.equal(retired.preservedHistory,true);
  const archived=await state(boat.id);
- assert.equal(archived.asset.status,'RETIRED');
+ assert.equal(archived.status,'RETIRED');
  assert.deepEqual(archived.documents,initial.documents);
  assert.deepEqual(archived.readiness,initial.readiness);
  assert.equal((await db.auditEvent.count({where:{resource:'MarineAsset',resourceId:boat.id,action:'MARINE_DRAFT_ASSET_RETIRED'}})),1);
