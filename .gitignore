@@ -141,3 +141,7 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Native academy acceptance captures are retained as CI evidence, not source.
+apps/web/e2e/academy-complete-browser-results/
+apps/web/e2e/academy-complete-browser-report/

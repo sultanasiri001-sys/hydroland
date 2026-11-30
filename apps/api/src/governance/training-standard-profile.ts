@@ -3,6 +3,9 @@ import { parseDiveProgressionPolicy, DiveProgressionError } from './training-div
 import type { DiveProgressionPolicyV2 } from './training-dive-progression';
 
 export type BoundDiveProgression = Omit<DiveProgressionPolicyV2, 'profileHash'>;
+export const NON_WATER_TRAINING_ENVIRONMENTS = ['ONLINE','CLASSROOM','SURFACE'] as const;
+export const isNonWaterTrainingEnvironment = (value: unknown): value is typeof NON_WATER_TRAINING_ENVIRONMENTS[number] =>
+  (NON_WATER_TRAINING_ENVIRONMENTS as readonly unknown[]).includes(value);
 
 /** An agency's reviewed programme, not a universal ISO-to-agency substitution. */
 export type TrainingStandardProfile = {
@@ -22,7 +25,7 @@ export type TrainingStandardProfile = {
     requiredSkillCodes: string[];
     requiredFormCodes: string[];
     supervision: Array<{
-      environment: 'POOL' | 'CONFINED_WATER' | 'OPEN_WATER';
+      environment: 'POOL' | 'CONFINED_WATER' | 'OPEN_WATER' | typeof NON_WATER_TRAINING_ENVIRONMENTS[number];
       minimumAge: number;
       maximumAge: number;
       studentsPerInstructor: number;
@@ -60,8 +63,8 @@ function strings(value: unknown, required = false): string[] {
 export function parseTrainingStandard(value: unknown): TrainingStandardProfile {
   const input = object(value);
   keys(input, ['agencyCode', 'programCode', 'level', 'edition', 'sources', 'requirements', 'diveProgression']);
-  const agencyCode = text(input.agencyCode, 32).toUpperCase(), programCode = text(input.programCode, 80);
-  if (!/^[A-Z0-9][A-Z0-9_-]{1,31}$/.test(agencyCode)) fail('INVALID_STANDARD', 'رمز المنظمة غير صالح.');
+  const agencyCode = text(input.agencyCode, 80).toUpperCase(), programCode = text(input.programCode, 80);
+  if (!/^[A-Z0-9][A-Z0-9._-]{1,79}$/.test(agencyCode)) fail('INVALID_STANDARD', 'رمز المنظمة غير صالح.');
   if (!Array.isArray(input.sources) || !input.sources.length || input.sources.length > 30) fail('SOURCE_REQUIRED', 'أرفق مراجع المنظمة والانطباق قبل الاعتماد.');
   const sources = (input.sources as unknown[]).map(item => {
     const source = object(item); keys(source, ['authority', 'reference', 'edition', 'locator']);
@@ -79,11 +82,14 @@ export function parseTrainingStandard(value: unknown): TrainingStandardProfile {
   if (!Array.isArray(requirements.supervision) || !requirements.supervision.length || requirements.supervision.length > 30) fail('INVALID_STANDARD', 'حدود الإشراف حسب العمر والبيئة مطلوبة.');
   const supervision = (requirements.supervision as unknown[]).map(item => {
     const band = object(item); keys(band, ['environment', 'minimumAge', 'maximumAge', 'studentsPerInstructor', 'maximumDepthMetres']);
-    if (!['POOL', 'CONFINED_WATER', 'OPEN_WATER'].includes(String(band.environment))) fail('INVALID_STANDARD', 'بيئة التدريب غير صالحة.');
+    if (!['POOL', 'CONFINED_WATER', 'OPEN_WATER', ...NON_WATER_TRAINING_ENVIRONMENTS].includes(String(band.environment))) fail('INVALID_STANDARD', 'بيئة التدريب غير صالحة.');
     const minimumAge = integer(band.minimumAge, 120), maximumAge = integer(band.maximumAge, 120);
     if (maximumAge < minimumAge) fail('INVALID_STANDARD', 'نطاق العمر معكوس.');
-    if (typeof band.maximumDepthMetres !== 'number' || !Number.isFinite(band.maximumDepthMetres) || band.maximumDepthMetres < 0 || band.maximumDepthMetres > 200) fail('INVALID_STANDARD', 'حد العمق غير صالح.');
-    return { environment: band.environment as 'POOL' | 'CONFINED_WATER' | 'OPEN_WATER', minimumAge, maximumAge, studentsPerInstructor: integer(band.studentsPerInstructor, 100, 1), maximumDepthMetres: band.maximumDepthMetres as number };
+    const nonWater=isNonWaterTrainingEnvironment(band.environment);
+    // Zero is the stored compatibility value, never a claimed non-water depth.
+    // Authors omit this field for non-water contexts; stored profiles remain parseable.
+    if (nonWater ? band.maximumDepthMetres!==undefined&&band.maximumDepthMetres!==0 : typeof band.maximumDepthMetres !== 'number' || !Number.isFinite(band.maximumDepthMetres) || band.maximumDepthMetres < 0 || band.maximumDepthMetres > 200) fail('INVALID_STANDARD', 'حد العمق غير صالح.');
+    return { environment: band.environment as TrainingStandardProfile['requirements']['supervision'][number]['environment'], minimumAge, maximumAge, studentsPerInstructor: integer(band.studentsPerInstructor, 100, 1), maximumDepthMetres: nonWater?0:band.maximumDepthMetres as number };
   });
   const minimumOpenWaterDives = integer(requirements.minimumOpenWaterDives, 10000), minimumOpenWaterMinutes = integer(requirements.minimumOpenWaterMinutes, 100000);
   const requiredSkillCodes = strings(requirements.requiredSkillCodes, true);
@@ -146,6 +152,22 @@ export function trainingSupervisionLimits(profile: TrainingStandardProfile, age:
   if (!bands.length) fail('SUPERVISION_REVIEW_REQUIRED', 'لا يوجد حد إشراف معتمد لهذا العمر وبيئة التدريب.');
   // Intersect applicable limits. No invented assistant multipliers or permissive fallback.
   return { studentsPerInstructor: Math.min(...bands.map(row => row.studentsPerInstructor)), maximumDepthMetres: Math.min(...bands.map(row => row.maximumDepthMetres)) };
+}
+export function assertTrainingContextDepth(context: Record<string,unknown>, maximumDepthMetres: number) {
+  if(isNonWaterTrainingEnvironment(context.environment)){
+    if(context.plannedMaximumDepthMetres!==undefined||context.diveKind!==undefined||context.qualifyingNumber!==undefined)
+      fail('NON_WATER_CONTEXT_INVALID','سياق التدريب غير المائي لا يتضمن عمقًا أو تصنيف غوصة.');
+    return;
+  }
+  if(typeof context.plannedMaximumDepthMetres!=='number'||!Number.isFinite(context.plannedMaximumDepthMetres)||context.plannedMaximumDepthMetres<0||context.plannedMaximumDepthMetres>maximumDepthMetres)
+    fail('TRAINING_DEPTH_REQUIRED','حد العمق المخطط غير موثق أو يتجاوز حد البرنامج لهذا العمر والبيئة.');
+}
+export function trainingContextDeliveryMode(environment:unknown){
+  return environment==='ONLINE'?'ONLINE':environment==='CLASSROOM'?'THEORY':environment==='SURFACE'?'PRACTICAL':'BLENDED';
+}
+export function assertTrainingStageContext(context:Record<string,unknown>,deliveryMode:unknown){
+  if(isNonWaterTrainingEnvironment(context.environment)&&deliveryMode!==trainingContextDeliveryMode(context.environment)&&deliveryMode!=='BLENDED')
+    fail('TRAINING_STAGE_CONTEXT_REQUIRED','اختر مرحلة أصلية بطريقة تقديم تطابق سياق البرنامج المعتمد.');
 }
 export function trainingCompletionGaps(profile: TrainingStandardProfile, evidence: { completedSessions: number; completedSkillCodes: string[]; verifiedFormCodes: string[]; verifiedOpenWaterDives: number; verifiedOpenWaterMinutes: number }) {
   const gaps: string[] = [];

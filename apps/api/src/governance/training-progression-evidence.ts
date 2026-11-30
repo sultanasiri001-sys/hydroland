@@ -1,4 +1,4 @@
-import { TrainingStandardError } from './training-standard-profile';
+import { isNonWaterTrainingEnvironment, TrainingStandardError } from './training-standard-profile';
 import type { VerifiedConfinedActivity, VerifiedDiveEvidenceV2 } from './training-dive-progression';
 
 type Session = { id: string; status: string; instructorAccountId: string | null; startsAt: Date; endsAt: Date | null; evidence: unknown };
@@ -42,8 +42,10 @@ export function readTrainingProgressionEvidence(course: Course, sessions: Sessio
     }
     if (session.instructorAccountId !== course.instructorAccountId || completed.has(id(session.id))) invalid();
     const context = record(evidence.trainingStandardContext);
-    if (context.environment !== 'POOL' && context.environment !== 'CONFINED_WATER' && context.environment !== 'OPEN_WATER') invalid();
-    if (typeof context.plannedMaximumDepthMetres !== 'number' || !Number.isFinite(context.plannedMaximumDepthMetres) || context.plannedMaximumDepthMetres < 0) invalid();
+    const nonWater=isNonWaterTrainingEnvironment(context.environment);
+    if (!nonWater&&context.environment !== 'POOL' && context.environment !== 'CONFINED_WATER' && context.environment !== 'OPEN_WATER') invalid();
+    if(nonWater){if(context.plannedMaximumDepthMetres!==undefined||context.diveKind!==undefined||context.qualifyingNumber!==undefined)invalid();}
+    else if (typeof context.plannedMaximumDepthMetres !== 'number' || !Number.isFinite(context.plannedMaximumDepthMetres) || context.plannedMaximumDepthMetres < 0) invalid();
     const start = utc(evidence.startedAt), end = utc(evidence.endedAt), scheduledStart = date(session.startsAt), scheduledEnd = date(session.endsAt);
     if (end <= start || end > asOf || start < enrolledAt || start < scheduledStart || end > scheduledEnd || scheduledEnd <= scheduledStart) invalid();
     // Consume the actual TrainingSessionService producer contract. Calendar
@@ -54,7 +56,7 @@ export function readTrainingProgressionEvidence(course: Course, sessions: Sessio
       if (checkedAt < enrolledAt || checkedAt > start || (source !== 'SELF' && source !== 'CENTER' && source !== 'AUTHORIZED_OPERATOR') || (source === 'SELF' && by !== accountId)) invalid();
     }
     completed.set(session.id, { session, start, end, context });
-    if (context.environment !== 'OPEN_WATER') confined.push({ id: 'session:' + session.id, profileHash, environment: context.environment, startsAt: evidence.startedAt as string, endsAt: evidence.endedAt as string });
+    if (context.environment === 'POOL'||context.environment==='CONFINED_WATER') confined.push({ id: 'session:' + session.id, profileHash, environment: context.environment, startsAt: evidence.startedAt as string, endsAt: evidence.endedAt as string });
   }
   const ordered = [...completed.values()].sort((a,b)=>a.start-b.start);
   if (ordered.some((row,index)=>index>0&&row.start<ordered[index-1].end)) invalid();

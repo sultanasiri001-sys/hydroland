@@ -40,3 +40,30 @@ test('the dialog layout declares bounded rows and one explicit thread scroll con
   assert.match(css,/@media\(max-width:760px\)[\s\S]*grid-template-rows:auto minmax\(0,1fr\)/);
   assert.doesNotMatch(css,/min-height:50vh/);
 });
+
+test('list cache invalidation uses the last authorized response in the active session',async()=>{
+  const start=source.indexOf('  async function requestConversationList()');
+  const end=source.indexOf('  const load=',start);
+  assert(start>0&&end>start);
+  for(const [newStatus,newFirst,switchSession,clear] of [
+    [503,true,false,true],[503,false,false,true],[200,true,false,false],
+    [200,false,false,true],[503,true,true,false]
+  ]){
+    const state={session:1,listRevision:0,lastAuthorizedListRevision:0,conversations:['selected']};
+    const replies=[];
+    let cleared=0;
+    const list=vm.runInNewContext(source.slice(start,end)+';requestConversationList',{
+      state,auth:()=>({isAuthenticated:()=>true}),resetConversation:()=>{cleared++},
+      updateMessageIndicators:()=>{},request:()=>new Promise((resolve,reject)=>replies.push(status=>{
+        if(status===200)resolve([]);
+        else reject(Object.assign(new Error('request failed'),{status}));
+      }))
+    });
+    const older=list().catch(()=>{}),newer=list().catch(()=>{});
+    if(switchSession)state.session++;
+    if(newFirst){replies[1](newStatus);await newer;replies[0](403);await older}
+    else{replies[0](403);await older;replies[1](newStatus);await newer}
+    assert.equal(cleared,Number(clear));
+    assert.equal(state.conversations.length,clear?0:1);
+  }
+});

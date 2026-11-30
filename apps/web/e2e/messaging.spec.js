@@ -54,8 +54,8 @@ test('messages control is auth-gated and authenticated member can read text/voic
 
 function privateWav(){const b=Buffer.alloc(32044);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(16000,24);b.writeUInt32LE(32000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(b.length-44,40);return b}
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done});return{promise,resolve}};
-async function historyFixture(page,{audioActive=true}={}){
-  const control={audioActive,audioPolicyGate:null,historyRequests:[],conversationRequests:[],reads:[],sends:[],historyError:false,listError:false,historyGate:null,conversationGate:null,sendGate:null};
+async function historyFixture(page,{audioActive=true,deferIndicatorRefresh=false}={}){
+  const control={audioActive,audioPolicyGate:null,indicatorGate:deferIndicatorRefresh?deferred():null,historyRequests:[],conversationRequests:[],reads:[],sends:[],historyError:false,listError:false,historyGate:null,conversationGate:null,sendGate:null};
   const profile={id:'history-owner',email:'owner@example.invalid',status:'ACTIVE',roleAssignments:[],person:{firstName:'History',lastName:'Owner',phone:null,professional:null}};
   const participants=[{accountId:profile.id,firstName:'History',lastName:'Owner'},{accountId:'history-peer',firstName:'History',lastName:'Peer'}];
   const message=(n,id='history-a')=>({id:`${id}-${n}`,conversationId:id,senderAccountId:'history-peer',senderFirstName:'History',senderLastName:'Peer',kind:'TEXT',body:`History message ${n}`,createdAt:'2026-10-01T00:00:00Z'});
@@ -68,7 +68,7 @@ async function historyFixture(page,{audioActive=true}={}){
   await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
   await page.route(/\/api\/v1\/messages\/conversations(?:\/.*)?$/,async route=>{
     const request=route.request(),url=new URL(request.url()),path=url.pathname;
-    if(path.endsWith('/conversations'))return control.listError?json(route,{message:'List unavailable'},503):json(route,[summary('history-a'),summary('history-b')]);
+    if(path.endsWith('/conversations'))return control.listError?json(route,{message:'List unavailable'},typeof control.listError==='number'?control.listError:503):json(route,[summary('history-a'),summary('history-b')]);
     const id=path.split('/conversations/')[1].split('/')[0];
     if(path.endsWith('/read')){control.reads.push(id);return json(route,{status:'READ'})}
     if(path.endsWith('/audio')){
@@ -88,6 +88,7 @@ async function historyFixture(page,{audioActive=true}={}){
     }
     control.conversationRequests.push(id);
     if(id==='history-a'&&control.conversationGate)await control.conversationGate.promise;
+    if(id==='history-a'&&control.indicatorGate&&control.conversationRequests.filter(value=>value===id).length>1)await control.indicatorGate.promise;
     return json(route,{...summary(id),...pageFor(id==='history-a'?messages:[message(900,'history-b')])});
   });
   await page.goto('/',{waitUntil:'domcontentloaded'});
@@ -131,6 +132,31 @@ for(const viewport of [{name:'desktop',width:1280,height:800},{name:'mobile',wid
   await dialog.locator('textarea[name="body"]').fill('Newest after 401');await dialog.locator('[data-message-form] button[type="submit"]').click();
   await expect(dialog.locator('[data-message-id="history-a-402"]')).toHaveText(/Newest after 401/);
   await expect(dialog.locator('[data-message-id="history-a-402"]')).toBeInViewport();await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+});
+
+
+for(const resolution of ['during','after'])test(`an indicator refresh resolving ${resolution} older history cannot reset its messages or cursor`,async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {control,dialog,select}=await historyFixture(page,{deferIndicatorRefresh:true});await select('history-a');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await expect.poll(()=>control.conversationRequests.filter(id=>id==='history-a').length).toBeGreaterThanOrEqual(2);
+  const older=dialog.locator('[data-load-older-messages]');control.historyGate=deferred();await older.click();
+  await expect.poll(()=>control.historyRequests.length).toBe(1);await expect(older).toBeDisabled();
+  const before=await dialog.locator('[data-message-id="history-a-202"]').evaluate(element=>element.getBoundingClientRect().top);
+  if(resolution==='during'){
+    control.indicatorGate.resolve();control.indicatorGate=null;
+    await page.waitForFunction(()=>window.__historyPending===1);
+  }
+  control.historyGate.resolve();control.historyGate=null;
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  if(resolution==='after'){control.indicatorGate.resolve();control.indicatorGate=null;}
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  const after=await dialog.locator('[data-message-id="history-a-202"]').evaluate(element=>element.getBoundingClientRect().top);
+  expect(Math.abs(before-after)).toBeLessThan(2);
+  await older.click();await expect(dialog.locator('[data-message-id]')).toHaveCount(401);await expect(older).toHaveCount(0);
+  expect(control.historyRequests).toEqual([{id:'history-a',cursor:'history-a-202'},{id:'history-a',cursor:'history-a-2'}]);
+  expect(await dialog.locator('[data-message-id]').evaluateAll(elements=>new Set(elements.map(element=>element.dataset.messageId)).size)).toBe(401);
 });
 
 test('older-history and initial conversation replies cannot replace newer navigation',async({page})=>{
@@ -223,4 +249,275 @@ test('private audio is default-off and source suspension stops capture while pre
 test('a stale audio-policy response cannot re-enable upload after an account change',async({page})=>{
   const {control,dialog,select}=await historyFixture(page);await select('history-a');await dialog.locator('summary').click();control.audioPolicyGate=deferred();await page.evaluate(()=>{void window.HydrolandMessages.refreshAudioPolicy()});
   await page.evaluate(()=>{sessionStorage.setItem('hl-access-token','new-account');sessionStorage.setItem('hl-refresh-token','new-refresh');document.dispatchEvent(new CustomEvent('hydroland:auth-changed'))});control.audioActive=false;control.audioPolicyGate.resolve();control.audioPolicyGate=null;await page.waitForFunction(()=>window.__historyPending===0);await expect(dialog.locator('[data-record-voice]')).toBeDisabled();await expect(dialog.locator('[name=audioFile]')).toBeDisabled();
+});
+
+test('indicator refresh overlapping the final history request preserves all loaded messages',async({page},testInfo)=>{
+  await page.setViewportSize({width:390,height:844});
+  const {control,dialog,select}=await historyFixture(page);
+  // Keep only synthetic event names, request kinds and application line numbers.
+  await page.evaluate(()=>{
+    const trace=[];
+    const mark=kind=>trace.push({kind,ms:Math.round(performance.now())});
+    window.__historyTrace=trace;
+    for(const event of ['visibilitychange','hydroland:profile-data-ready','hydroland:auth-changed']){
+      document.addEventListener(event,()=>mark(event),true);
+    }
+    const fetch=window.HydrolandAuth.authorizedFetch;
+    window.HydrolandAuth.authorizedFetch=function(path,...args){
+      if(path==='/messages/conversations'||path==='/messages/conversations/history-a'){
+        const frames=(new Error().stack||'').split('\n').flatMap(line=>{
+          const match=line.match(/hydroland-messages\.js(?:\?[^:\s]*)?:(\d+):(\d+)/);
+          return match?[match[1]+':'+match[2]]:[];
+        });
+        trace.push({kind:path.endsWith('history-a')?'thread':'list',ms:Math.round(performance.now()),frames});
+      }
+      return fetch.call(this,path,...args);
+    };
+  });
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+
+  const older=dialog.locator('[data-load-older-messages]');
+  const visibleMessages=dialog.locator('[data-message-id]');
+  await older.click();
+  await expect(visibleMessages).toHaveCount(400);
+
+  const previousRequests=control.conversationRequests.length;
+  const refreshGate=deferred();
+  control.conversationGate=refreshGate;
+  await page.evaluate(()=>{window.__historyTrace.push({kind:'explicit refresh',ms:Math.round(performance.now())});window.historyRefreshDone=window.HydrolandMessages.refreshIndicators()});
+  try{
+    await expect.poll(()=>control.conversationRequests.length).toBe(previousRequests+1);
+  }catch(error){
+    const events=await page.evaluate(()=>window.__historyTrace);
+    const evidence=JSON.stringify({previousRequests,observedRequests:control.conversationRequests.length,events});
+    console.log('Message refresh origins:',evidence);
+    await testInfo.attach('message-refresh-origins',{body:evidence,contentType:'application/json'});
+    throw error;
+  }
+
+  const finalPageGate=deferred();
+  control.historyGate=finalPageGate;
+  await older.click();
+  await expect.poll(()=>control.historyRequests.map(request=>request.cursor)).toEqual(['history-a-202','history-a-2']);
+  refreshGate.resolve();
+  control.conversationGate=null;
+  await page.evaluate(()=>window.historyRefreshDone);
+  await expect(visibleMessages).toHaveCount(400);
+  await expect(older).toBeDisabled();
+
+  finalPageGate.resolve();
+  control.historyGate=null;
+  await expect(visibleMessages).toHaveCount(401);
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(visibleMessages).toHaveCount(401);
+  await expect(older).toHaveCount(0);
+  expect(await visibleMessages.evaluateAll(messages=>new Set(messages.map(m=>m.dataset.messageId)).size)).toBe(401);
+});
+
+test('conversation removal clears the open thread and its sidebar preview',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  await page.route(/\/api\/v1\/messages\/conversations\/history-a$/,route=>json(route,{message:'Conversation unavailable'},404));
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+});
+
+
+test('list authorization denial clears cached conversation history while a transient failure retains it',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  control.listError=503;
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(2);
+  control.historyGate=deferred();
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect.poll(()=>control.historyRequests.length).toBe(2);
+  control.listError=403;
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+  control.historyGate.resolve();control.historyGate=null;
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+  control.listError=false;
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(2);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+});
+
+test('a disjoint latest page keeps the expanded history until the reader chooses the latest messages',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  const older=dialog.locator('[data-load-older-messages]');
+  const items=dialog.locator('[data-message-id]');
+  await older.click();
+  await expect(items).toHaveCount(400);
+  await older.click();
+  await expect(items).toHaveCount(401);
+  const anchor=dialog.locator('[data-message-id="history-a-202"]');
+  await anchor.scrollIntoViewIfNeeded();
+  const before=await anchor.evaluate(el=>el.getBoundingClientRect().top);
+  const last=control.messages.at(-1);
+  for(let n=402;n<=602;n++)control.messages.push({...last,id:'history-a-'+n,body:'History message '+n});
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(items).toHaveCount(401);
+  expect(Math.abs(before-await anchor.evaluate(el=>el.getBoundingClientRect().top))).toBeLessThan(2);
+  await dialog.locator('[data-show-latest-messages]').click();
+  await expect(items).toHaveCount(200);
+  await expect(dialog.locator('[data-message-id="history-a-602"]')).toBeVisible();
+  for(const count of [400,600,602]){
+    await older.click();
+    await expect(items).toHaveCount(count);
+  }
+  expect(await items.evaluateAll(rows=>new Set(rows.map(row=>row.dataset.messageId)).size)).toBe(602);
+});
+
+
+for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  const gate=deferred();
+  let started=0;
+  const listPattern=/\/api\/v1\/messages\/conversations$/;
+  const delayedList=async route=>{
+    started++;
+    const stale=[
+      {id:'history-a',title:'Long conversation',participants:[],latestMessage:{kind:'TEXT',body:'STALE PRIVATE PREVIEW'}},
+      {id:'history-b',title:'Other conversation',participants:[]}
+    ];
+    await gate.promise;
+    return json(route,stale);
+  };
+  await page.route(listPattern,delayedList);
+  await page.evaluate(()=>{window.staleListDone=window.HydrolandMessages.reload()});
+  await expect.poll(()=>started).toBe(1);
+  const threadPattern=/\/api\/v1\/messages\/conversations\/history-a$/;
+  const deniedThread=route=>json(route,{message:'Conversation unavailable'},denial);
+  await page.route(threadPattern,deniedThread);
+  await select('history-a');
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+  gate.resolve();
+  await page.evaluate(()=>window.staleListDone);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  await page.unroute(listPattern,delayedList);
+  await page.unroute(threadPattern,deniedThread);
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+});
+
+
+for(const denial of [401,403])test('list denial fences another list already pending at denial ('+denial+')',async({page})=>{
+  const {dialog,select,control}=await historyFixture(page);
+  await select('history-a');
+  await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(2);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  const stale=[
+    {id:'history-a',title:'Long conversation',participants:[],latestMessage:{kind:'TEXT',body:'STALE PRIVATE PREVIEW'}},
+    {id:'history-b',title:'Other conversation',participants:[]}
+  ];
+  const listPattern=/\/api\/v1\/messages\/conversations$/;
+  const gates=[deferred(),deferred()];
+  let started=0;
+  const concurrentList=async route=>{
+    const index=started++;
+    if(index>1)return json(route,{message:'Unexpected concurrent list'},503);
+    await gates[index].promise;
+    return index===0?json(route,{message:'List unavailable'},denial):json(route,stale);
+  };
+  // The real auth client may consume a 401 while refreshing the session.
+  // Inject that status at the message-client response boundary to exercise its
+  // fail-closed behavior separately; 403 exercises the intercepted HTTP path.
+  if(denial===401){
+    await page.evaluate(stale=>{
+      const original=window.HydrolandAuth.authorizedFetch;
+      window.__listBoundary={original,release:[]};
+      window.HydrolandAuth.authorizedFetch=(path,...args)=>{
+        if(path!=='/messages/conversations')return original(path,...args);
+        const index=window.__listBoundary.release.length;
+        if(index>1)return Promise.resolve(new Response('{}',{status:503}));
+        return new Promise(resolve=>{
+          window.__listBoundary.release.push(()=>resolve(new Response(JSON.stringify(index===0?{message:'List unavailable'}:stale),{status:index===0?401:200})));
+        });
+      };
+    },stale);
+  }else await page.route(listPattern,concurrentList);
+  const startedCount=()=>denial===401?page.evaluate(()=>window.__listBoundary.release.length):started;
+  const release=async index=>{
+    if(denial===401)await page.evaluate(i=>window.__listBoundary.release[i](),index);
+    else gates[index].resolve();
+  };
+  try{
+    await page.evaluate(()=>{window.firstDeniedList=window.HydrolandMessages.reload()});
+    await expect.poll(startedCount).toBe(1);
+    await page.evaluate(()=>{window.secondPendingList=window.HydrolandMessages.reload()});
+    await expect.poll(startedCount).toBe(2);
+    await release(0);
+    await page.evaluate(()=>window.firstDeniedList);
+    await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+    await release(1);
+    await page.evaluate(()=>window.secondPendingList);
+    await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+    await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  }finally{
+    if(denial===401)await page.evaluate(()=>{
+      window.__listBoundary.release.forEach(resolve=>resolve());
+      window.HydrolandAuth.authorizedFetch=window.__listBoundary.original;
+    });
+    else{
+      gates.forEach(gate=>gate.resolve());
+      await page.unroute(listPattern,concurrentList);
+    }
+  }
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+});
+
+test('conversation list refresh preserves keyboard focus or returns it to Close',async({page})=>{
+  const {dialog}=await historyFixture(page);
+  const first=dialog.locator('[data-conversation-id="history-a"]');
+  const second=dialog.locator('[data-conversation-id="history-b"]');
+  const close=dialog.locator('[data-messages-close]');
+  await first.focus();
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(first).toBeFocused();
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(first).toBeFocused();
+  await page.route(/\/api\/v1\/messages\/conversations$/,route=>json(route,[]));
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(close).toBeFocused();
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(close).toBeFocused();
 });

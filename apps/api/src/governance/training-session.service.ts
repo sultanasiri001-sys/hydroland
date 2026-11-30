@@ -10,6 +10,7 @@ import { TrainingAuthorizationService } from './training-authorization.service';
 import { hasInstructorCenterAccess } from './training-center-scope';
 import { courseSchedulable, sessionControls, sessionEvidence, sessionRevision } from './training-session-policy';
 import { assertTrainingCalendarAvailable, trainingBusyAccounts } from '../trips/calendar-training-availability';
+import { assertTrainingStageContext } from './training-standard-profile';
 
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const recordInclude={certificate:{select:{id:true}},enrollment:true} satisfies Prisma.TrainingRecordInclude;
@@ -68,6 +69,12 @@ export class TrainingSessionService {
   const changed=await tx.trainingEnrollment.updateMany({where:{id:enrollment.id,updatedAt:enrollment.updatedAt},data:{updatedAt,...(activate?{status:'ACTIVE'}:{})}});
   if(changed.count!==1)throw new ConflictException('تغيرت الدورة. حدّث القائمة قبل الحفظ.');return updatedAt;
  }
+ private async stageContext(tx:Prisma.TransactionClient,enrollmentId:string,stageId:string|null|undefined,context:unknown){
+  const stage=stageId?await tx.trainingStage.findFirst({where:{id:stageId,trainingRecord:{enrollmentId}},select:{deliveryMode:true}}):null;
+  if(stageId&&!stage)throw new BadRequestException('المرحلة ليست ضمن سجل هذه الدورة.');
+  const value=context&&typeof context==='object'&&!Array.isArray(context)?context as Record<string,unknown>:{};
+  await standardRequest(async()=>assertTrainingStageContext(value,stage?.deliveryMode));
+ }
 
  async create(actorId:string,id:string,body:Record<string,unknown>,centerPortal=true){
   this.fields(body,['instructorAccountId','startsAt','endsAt','trainingStageId','reason','requestId','expectedUpdatedAt','environment','plannedMaximumDepthMetres','diveKind','qualifyingNumber']);
@@ -93,11 +100,11 @@ export class TrainingSessionService {
    if(!courseSchedulable(enrollment))throw new ConflictException('لا يمكن جدولة دورة موقوفة أو منتهية أو لها شهادة.');
    await this.eligible(tx,instructorId,enrollment.centerOrganizationId);
    const dates=this.dates(body);
+   await this.stageContext(tx,enrollment.id,stageId,context);
    await standardRequest(()=>assertTrainingStandardReady(tx,enrollment,instructorId,dates.startsAt,context));
    await participationTrainingGate(tx,enrollment.id,dates.startsAt,dates.endsAt);
    await standardRequest(()=>assertTrainingDivePlan(tx,enrollment.id,instructorId,dates.startsAt,dates.endsAt,context));
    await assertStandardSupervisionAvailable(tx,instructorId,dates.startsAt,dates.endsAt);
-   if(stageId&&!await tx.trainingStage.findFirst({where:{id:stageId,trainingRecord:{enrollmentId:enrollment.id}},select:{id:true}}))throw new BadRequestException('المرحلة ليست ضمن سجل هذه الدورة.');
    await this.assertAvailable(tx,instructorId,enrollment.studentAccountId,dates.startsAt,dates.endsAt);
    const record=enrollment.record||await tx.trainingRecord.create({data:{enrollmentId:enrollment.id}});
    const session=await tx.trainingSession.create({data:{id:requestId,trainingRecordId:record.id,instructorAccountId:instructorId,trainingStageId:stageId,...dates,evidence:{trainingStandardContext:context as Prisma.InputJsonObject}}});
@@ -126,6 +133,7 @@ export class TrainingSessionService {
    const course={...row.trainingRecord.enrollment,record:row.trainingRecord};
    if(!sessionControls(course,row).canReschedule)throw new ConflictException('يمكن تعديل موعد الجلسة المجدولة قبل فتح الحضور فقط.');
    await this.eligible(tx,row.instructorAccountId,centerId);
+   await this.stageContext(tx,course.id,row.trainingStageId,sessionEvidence(row.evidence).trainingStandardContext);
    await standardRequest(()=>assertTrainingStandardReady(tx,course,row.instructorAccountId,dates.startsAt,sessionEvidence(row.evidence).trainingStandardContext ?? null));
    await participationTrainingGate(tx,course.id,dates.startsAt,dates.endsAt);
    await standardRequest(()=>assertTrainingDivePlan(tx,course.id,row.instructorAccountId,dates.startsAt,dates.endsAt,sessionEvidence(row.evidence).trainingStandardContext ?? null,id));
@@ -162,6 +170,7 @@ export class TrainingSessionService {
    const now=this.now(),controls=sessionControls(course,row,now,policy);
    if(!controls.actions.includes(action))throw new ConflictException('الإجراء غير متاح في حالة الجلسة الحالية. يفتح الحضور قبل الموعد بـ30 دقيقة، ويبدأ التدريب بعد تسجيل الحضورين وحلول الموعد.');
    if(action!=='CANCEL')await this.eligible(tx,row.instructorAccountId,course.centerOrganizationId);
+   if(action!=='CANCEL')await this.stageContext(tx,course.id,row.trainingStageId,sessionEvidence(row.evidence).trainingStandardContext);
    if(action!=='CANCEL')await standardRequest(()=>assertTrainingStandardReady(tx,course,row.instructorAccountId,row.startsAt,sessionEvidence(row.evidence).trainingStandardContext ?? null));
    if(action!=='CANCEL')await participationTrainingGate(tx,course.id,row.startsAt,row.endsAt??undefined);
    if(action!=='CANCEL')await assertStandardSupervisionAvailable(tx,row.instructorAccountId,row.startsAt,row.endsAt,id);
