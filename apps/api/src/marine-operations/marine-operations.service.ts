@@ -348,9 +348,10 @@ export class MarineOperationsService{
     this.crewDocumentBundle(row);
    }
    if(outcome==='APPROVE'){
-    const credentials=await tx.credential.findMany({where:{personId:row.account.personId,verificationStatus:'VERIFIED',
-     OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]},select:{id:true,issuer:true,title:true}});
-    if(!credentials.length)throw new ConflictException('Verified current professional source required before final crew approval.');
+    // Never infer professional eligibility from an arbitrary verified credential or a PDF.
+    // Role-specific qualification-to-duty mapping and independent source verification
+    // must be integrated before the final APPROVED transition is enabled.
+    throw new ConflictException('F02_ROLE_SPECIFIC_QUALIFICATION_GATE_NOT_ACCEPTED');
    }
    const next=outcome==='RECOMMEND'?'PLATFORM_PENDING':outcome==='APPROVE'?'APPROVED':outcome==='REJECT'?'REJECTED':'RETURNED';
    const updated=await tx.marineCrewMember.update({where:{id:memberId},data:{status:next,reviewNote:note,revision:{increment:1},
