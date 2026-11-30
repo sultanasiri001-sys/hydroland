@@ -166,6 +166,8 @@
     try{return await request(path)}
     catch(error){
       if(active(revision)&&state.selectedId===conversationId&&[401,403,404].includes(error.status)){
+        // A list started before the thread denial is no longer authoritative.
+        state.listRevision++;
         resetConversation();
         state.conversations=error.status===401?[]:state.conversations.filter(item=>item.id!==conversationId);
         renderList();
@@ -198,7 +200,7 @@
       const list=await request('/messages/conversations');
       if(!sameSession()||revision!==state.listRevision)throw new Error('LIST_SUPERSEDED');
       state.lastAuthorizedListRevision=revision;
-      return list;
+      return {list,revision,session};
     }catch(error){
       // A pending request or a transient failure cannot renew permission to display the cache.
       if(sameSession()&&revision>state.lastAuthorizedListRevision&&[401,403].includes(error.status)){
@@ -208,8 +210,13 @@
       throw error;
     }
   }
-  const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await requestConversationList();updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(!['AUTH_CHANGED','LIST_SUPERSEDED'].includes(error.message))status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
-  const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await requestConversationList();updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
+  function applyConversationList({list,revision,session}){
+    // Recheck at the actual cache write, including a denial between promise continuations.
+    if(session!==state.session||!auth()?.isAuthenticated?.()||revision!==state.listRevision)throw new Error('LIST_SUPERSEDED');
+    state.conversations=list;
+  }
+  const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{applyConversationList(await requestConversationList());updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(!['AUTH_CHANGED','LIST_SUPERSEDED'].includes(error.message))status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
+  const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{applyConversationList(await requestConversationList());updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
       void refreshAudioPolicy();renderList();
       const conversation=state.current,revision=state.navigation;
       const messagesAtRequest=conversation?.messages;
