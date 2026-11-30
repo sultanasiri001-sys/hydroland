@@ -135,6 +135,20 @@ try{
  assert.equal((await call(owner,'marine-operations/admin/crew/'+freshCrew.id+'/decision','POST',
   {expectedRevision:3,outcome:'APPROVE',note:'Premature approval must be rejected'})).status,409);
  pass('F02 distinct owner and center reviewers create next-stage pending record but cannot bypass operations or activate crew');
+ const thirdCrew=await actor('boat-crew-role-changed','STAFF');
+ await db.organizationMember.create({data:{organizationId:boatOrg.id,accountId:thirdCrew.id,role:'STAFF',status:'ACTIVE'}});
+ const roleDraft=await ok(boatOwner,crewPath,'POST',{email:thirdCrew.email,duty:'CREW'});
+ for(const [index,kind] of ['CREW_LICENSE','QUALIFICATION','CONTRACT'].entries()){
+  await db.marineCrewDocument.create({data:{marineCrewMemberId:roleDraft.id,documentType:kind,originalName:'role-old-'+index+'.pdf',
+   storageKey:'synthetic-role-old/'+suffix+'/'+index,sha256:randomUUID().replaceAll('-','').repeat(2),status:'PENDING',expiresAt:new Date('2099-01-01')}});
+ }
+ const changedDuty=await ok(boatOwner,crewPath+'/'+roleDraft.id,'PATCH',{duty:'CAPTAIN',expectedRevision:1});
+ assert.equal(changedDuty.revision,2);
+ assert.equal(await db.marineCrewDocument.count({where:{marineCrewMemberId:roleDraft.id,status:'STALE'}}),3);
+ assert.equal((await call(boatOwner,crewPath+'/'+roleDraft.id+'/submit','POST',{expectedRevision:2})).status,409);
+ assert.equal((await db.marineCrewMember.findUnique({where:{id:roleDraft.id}})).status,'DRAFT');
+ pass('F02 changed crew duty invalidates all previous license/qualification/contract evidence before approval');
+
  console.log(`All ${checks} marine registration HTTP/PostgreSQL groups passed.`);
 }finally{
  if(triggerInstalled)await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "AuditEvent"`);await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${trigger}"()`);
