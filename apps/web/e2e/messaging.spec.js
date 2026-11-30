@@ -251,9 +251,29 @@ test('a stale audio-policy response cannot re-enable upload after an account cha
   await page.evaluate(()=>{sessionStorage.setItem('hl-access-token','new-account');sessionStorage.setItem('hl-refresh-token','new-refresh');document.dispatchEvent(new CustomEvent('hydroland:auth-changed'))});control.audioActive=false;control.audioPolicyGate.resolve();control.audioPolicyGate=null;await page.waitForFunction(()=>window.__historyPending===0);await expect(dialog.locator('[data-record-voice]')).toBeDisabled();await expect(dialog.locator('[name=audioFile]')).toBeDisabled();
 });
 
-test('indicator refresh overlapping the final history request preserves all loaded messages',async({page})=>{
+test('indicator refresh overlapping the final history request preserves all loaded messages',async({page},testInfo)=>{
   await page.setViewportSize({width:390,height:844});
   const {control,dialog,select}=await historyFixture(page);
+  // Keep only synthetic event names, request kinds and application line numbers.
+  await page.evaluate(()=>{
+    const trace=[];
+    const mark=kind=>trace.push({kind,ms:Math.round(performance.now())});
+    window.__historyTrace=trace;
+    for(const event of ['visibilitychange','hydroland:profile-data-ready','hydroland:auth-changed']){
+      document.addEventListener(event,()=>mark(event),true);
+    }
+    const fetch=window.HydrolandAuth.authorizedFetch;
+    window.HydrolandAuth.authorizedFetch=function(path,...args){
+      if(path==='/messages/conversations'||path==='/messages/conversations/history-a'){
+        const frames=(new Error().stack||'').split('\n').flatMap(line=>{
+          const match=line.match(/hydroland-messages\.js(?:\?[^:\s]*)?:(\d+):(\d+)/);
+          return match?[match[1]+':'+match[2]]:[];
+        });
+        trace.push({kind:path.endsWith('history-a')?'thread':'list',ms:Math.round(performance.now()),frames});
+      }
+      return fetch.call(this,path,...args);
+    };
+  });
   await select('history-a');
   await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
   await page.waitForFunction(()=>window.__historyPending===0);
@@ -266,8 +286,16 @@ test('indicator refresh overlapping the final history request preserves all load
   const previousRequests=control.conversationRequests.length;
   const refreshGate=deferred();
   control.conversationGate=refreshGate;
-  await page.evaluate(()=>{window.historyRefreshDone=window.HydrolandMessages.refreshIndicators()});
-  await expect.poll(()=>control.conversationRequests.length).toBe(previousRequests+1);
+  await page.evaluate(()=>{window.__historyTrace.push({kind:'explicit refresh',ms:Math.round(performance.now())});window.historyRefreshDone=window.HydrolandMessages.refreshIndicators()});
+  try{
+    await expect.poll(()=>control.conversationRequests.length).toBe(previousRequests+1);
+  }catch(error){
+    const events=await page.evaluate(()=>window.__historyTrace);
+    const evidence=JSON.stringify({previousRequests,observedRequests:control.conversationRequests.length,events});
+    console.log('Message refresh origins:',evidence);
+    await testInfo.attach('message-refresh-origins',{body:evidence,contentType:'application/json'});
+    throw error;
+  }
 
   const finalPageGate=deferred();
   control.historyGate=finalPageGate;
