@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {createRequire} from 'node:module';
 const url=new URL(process.env.DATABASE_URL||'postgresql://invalid/invalid');
 if(process.env.CI!=='true'||process.env.NODE_ENV!=='test'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||!url.pathname.endsWith('_availability_ci'))throw new Error('CI, NODE_ENV=test and isolated loopback *_availability_ci database required');
@@ -60,10 +61,27 @@ try{
  for(let round=0;round<3;round++){
   const person=await account(),left=await resource(person.id),right=await resource(person.id,'CREW'),a=await trip(10+round),b=await trip(10+round);
   let arrivals=0,release;const gate=new Promise(resolve=>{release=resolve;});const timer=setTimeout(()=>release(),10000);
-  db.serializable=work=>originalSerializable(tx=>work(new Proxy(tx,{get(target,key){const model=Reflect.get(target,key);if(key!=='calendarAllocation')return model;return new Proxy(model,{get(delegate,method){const fn=Reflect.get(delegate,method);if(method==='findFirst')return async args=>{const rows=await fn.call(delegate,args);arrivals++;if(arrivals===2)release();if(arrivals<=2)await gate;return rows;};return typeof fn==='function'?fn.bind(delegate):fn;}});}})));
-  let results;try{results=await Promise.allSettled([calendar.allocate(person.id,a.id,[left.id]),calendar.allocate(person.id,b.id,[right.id])]);}finally{clearTimeout(timer);db.serializable=originalSerializable;}
+  const contender=new AsyncLocalStorage(),attempts=[0,0];
+  db.serializable=(work,...options)=>{
+   const index=contender.getStore();
+   return originalSerializable(tx=>{
+    if(index===0||index===1)attempts[index]++;
+    return work(new Proxy(tx,{get(target,key){const model=Reflect.get(target,key);if(key!=='calendarAllocation')return model;return new Proxy(model,{get(delegate,method){const fn=Reflect.get(delegate,method);if(method==='findFirst')return async args=>{const rows=await fn.call(delegate,args);arrivals++;if(arrivals===2)release();if(arrivals<=2)await gate;return rows;};return typeof fn==='function'?fn.bind(delegate):fn;}});}}));
+   },...options);
+  };
+  let results;try{results=await Promise.allSettled([contender.run(0,()=>calendar.allocate(person.id,a.id,[left.id])),contender.run(1,()=>calendar.allocate(person.id,b.id,[right.id]))]);}finally{clearTimeout(timer);db.serializable=originalSerializable;}
+  const oneWinner=results.filter(r=>r.status==='fulfilled').length===1&&results.filter(r=>r.status==='rejected'&&r.reason?.getStatus?.()===409).length===1;
+  if(arrivals<2||!oneWinner){
+   // Only fixed-format diagnostic fields; never emit IDs, error messages, SQL or fixture data.
+   const safeCode=(value,pattern)=>typeof value==='string'&&pattern.test(value)?value:null;
+   const outcomes=results.map((r,index)=>{
+    const error=r.status==='rejected'?r.reason:null,status=error?.getStatus?.();
+    return {contender:index,attempts:attempts[index],outcome:r.status,httpStatus:Number.isInteger(status)&&status>=100&&status<=599?status:null,prismaCode:safeCode(error?.code,/^P[0-9]{4}$/),sqlState:safeCode(error?.meta?.code,/^[0-9A-Z]{5}$/)};
+   });
+   console.error('CALENDAR_ALIAS_RACE_DIAGNOSTIC',JSON.stringify({round,arrivals,outcomes}));
+  }
   check(arrivals>=2,'both alias writers reached the real shared-account predicate read');
-  check(results.filter(r=>r.status==='fulfilled').length===1&&results.filter(r=>r.status==='rejected'&&r.reason?.getStatus?.()===409).length===1,'simultaneous alias writes have exactly one winner');
+  check(oneWinner,'simultaneous alias writes have exactly one winner');
   check(await db.calendarAllocation.count({where:{resourceId:{in:[left.id,right.id]},status:'ACTIVE'}})===1,'concurrent alias loser leaves no second active allocation');
   check(await db.auditEvent.count({where:{resourceId:{in:[a.id,b.id]},action:'TRIP_CALENDAR_RESOURCES_CHANGED'}})===1,'concurrent alias loser leaves no false audit');
  }
