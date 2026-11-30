@@ -180,7 +180,7 @@
     state.historyLoading=true;const button=state.dialog.querySelector('[data-load-older-messages]');if(button)button.disabled=true;status(uiLocale.message('جارٍ تحميل الرسائل الأقدم...'));
     try{
       const page=await requestThread('/messages/conversations/'+encodeURIComponent(conversation.id)+'/messages?before='+encodeURIComponent(conversation.olderCursor),conversation.id,revision);
-      if(!active(revision))return;
+      if(!active(revision)||state.current!==conversation)return;
       const seen=new Set(conversation.messages.map(message=>message.id));
       conversation.messages=[...page.messages.filter(message=>!seen.has(message.id)),...conversation.messages];
       conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;
@@ -212,9 +212,10 @@
   const refreshMessageIndicators=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{state.conversations=await requestConversationList();updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open){
       void refreshAudioPolicy();renderList();
       const conversation=state.current,revision=state.navigation;
+      const messagesAtRequest=conversation?.messages;
       if(conversation&&!state.historyLoading){
         const fresh=await requestThread('/messages/conversations/'+encodeURIComponent(conversation.id),conversation.id,revision);
-        if(active(revision)&&state.current===conversation&&!state.historyLoading){
+        if(active(revision)&&state.current===conversation&&!state.historyLoading&&conversation.messages===messagesAtRequest){
           if(conversation.historyExpanded&&fresh.messages?.length){
             const overlap=conversation.messages.findIndex(message=>message.id===fresh.messages[0].id);
             if(overlap<0&&fresh.hasMore&&fresh.olderCursor){
