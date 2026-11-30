@@ -90,10 +90,11 @@ export class MarineOperationsService{
    await this.requireBoatOwner(tx,actor,assetId);
    const rows=await tx.marineCrewMember.findMany({
     where:{marineAssetId:assetId},
-    include:{documents:{select:{id:true,documentType:true,referenceNumber:true,expiresAt:true,originalName:true,mimeType:true,byteSize:true,status:true,createdAt:true,updatedAt:true,storageKey:true}}},
+    include:{account:{select:{email:true,person:{select:{firstName:true,lastName:true,phone:true}}}},documents:{select:{id:true,documentType:true,referenceNumber:true,expiresAt:true,originalName:true,mimeType:true,byteSize:true,status:true,createdAt:true,updatedAt:true,storageKey:true}}},
     orderBy:[{createdAt:'desc'},{id:'desc'}]
    });
-   return rows.map(({documents,...row})=>({...row,operationalReady:false,
+   return rows.map(({documents,account,...row})=>({...row,memberName:[account.person.firstName,account.person.lastName].filter(Boolean).join(' '),
+    memberEmail:account.email,memberPhone:account.person.phone,operationalReady:false,
     documents:documents.map(({storageKey,...doc})=>({...doc,hasFile:Boolean(storageKey)}))}));
   });
  }
