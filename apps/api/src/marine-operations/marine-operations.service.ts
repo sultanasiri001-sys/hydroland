@@ -72,7 +72,8 @@ export class MarineOperationsService{
  }
  // F02 roster registration is separate from trip staffing. No approval or
  // operational eligibility is conferred by these draft records.
- private async requireBoatOwner(tx:Prisma.TransactionClient,actor:string,assetId:string){
+ private async requireBoatOwner(tx:Prisma.TransactionClient,actor:string,assetId:string,write=false){
+  if(write)await lockAccountIdentities(tx,[actor]);
   const asset=await tx.marineAsset.findUnique({where:{id:assetId},select:{id:true,organizationId:true,status:true}});
   if(!asset)throw new NotFoundException('Marine asset not found.');
   const org=await tx.organization.findUnique({where:{id:asset.organizationId},select:{kind:true,status:true,ownerId:true}});
@@ -106,7 +107,7 @@ export class MarineOperationsService{
    throw new BadRequestException('A valid registered crew email and duty are required.');
   return this.db.serializable(async tx=>{
    await tx.$queryRaw`SELECT "id" FROM "MarineAsset" WHERE "id"::text=${assetId} FOR UPDATE`;
-   const asset=await this.requireBoatOwner(tx,actor,assetId);
+   const asset=await this.requireBoatOwner(tx,actor,assetId,true);
    if(['RETIRED','OUT_OF_SERVICE'].includes(asset.status))throw new ConflictException('Unavailable boat cannot register crew.');
    const member=await tx.organizationMember.findFirst({where:{organizationId:asset.organizationId,status:'ACTIVE',
     account:{email:{equals:email,mode:'insensitive'},status:'ACTIVE'}},select:{accountId:true}});
