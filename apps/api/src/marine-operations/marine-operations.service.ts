@@ -70,6 +70,56 @@ export class MarineOperationsService{
    return this.createAsset(input,tx);
   });
  }
+ // F02 roster registration is separate from trip staffing. No approval or
+ // operational eligibility is conferred by these draft records.
+ private async requireBoatOwner(tx:Prisma.TransactionClient,actor:string,assetId:string){
+  const asset=await tx.marineAsset.findUnique({where:{id:assetId},select:{id:true,organizationId:true,status:true}});
+  if(!asset)throw new NotFoundException('Marine asset not found.');
+  const org=await tx.organization.findUnique({where:{id:asset.organizationId},select:{kind:true,status:true,ownerId:true}});
+  const [role,member]=await Promise.all([
+   tx.roleAssignment.findFirst({where:{accountId:actor,role:'BOAT_OWNER',status:'ACTIVE',account:{status:'ACTIVE'}},select:{id:true}}),
+   tx.organizationMember.findFirst({where:{organizationId:asset.organizationId,accountId:actor,status:'ACTIVE',role:'OWNER'},select:{id:true}})
+  ]);
+  if(!org||org.kind!=='MARINE_OPERATOR'||org.status!=='ACTIVE'||org.ownerId!==actor||!role||!member)
+   throw new ForbiddenException('Active marine operator owner authorization required.');
+  return asset;
+ }
+ async boatCrewMine(actor:string,assetId:string){
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   const rows=await tx.marineCrewMember.findMany({
+    where:{marineAssetId:assetId},
+    include:{documents:{select:{id:true,documentType:true,referenceNumber:true,expiresAt:true,originalName:true,mimeType:true,byteSize:true,status:true,createdAt:true,updatedAt:true,storageKey:true}}},
+    orderBy:[{createdAt:'desc'},{id:'desc'}]
+   });
+   return rows.map(({documents,...row})=>({...row,operationalReady:false,
+    documents:documents.map(({storageKey,...doc})=>({...doc,hasFile:Boolean(storageKey)}))}));
+  });
+ }
+ async registerBoatCrew(actor:string,assetId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew registration.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['email','duty'].includes(key)))throw new BadRequestException('Invalid crew registration fields.');
+  const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
+  const duty=typeof body.duty==='string'?body.duty.trim():'';
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||!['CAPTAIN','CREW','ENGINEER','GUIDE'].includes(duty))
+   throw new BadRequestException('A valid registered crew email and duty are required.');
+  return this.db.serializable(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "MarineAsset" WHERE "id"::text=${assetId} FOR UPDATE`;
+   const asset=await this.requireBoatOwner(tx,actor,assetId);
+   if(['RETIRED','OUT_OF_SERVICE'].includes(asset.status))throw new ConflictException('Unavailable boat cannot register crew.');
+   const member=await tx.organizationMember.findFirst({where:{organizationId:asset.organizationId,status:'ACTIVE',
+    account:{email:{equals:email,mode:'insensitive'},status:'ACTIVE'}},select:{accountId:true}});
+   if(!member)throw new BadRequestException('Crew member must have an active linked account and operator membership.');
+   const existing=await tx.marineCrewMember.findUnique({where:{marineAssetId_accountId:{marineAssetId:assetId,accountId:member.accountId}}});
+   if(existing)throw new ConflictException('Crew member is already registered on this boat; use the existing record for corrections.');
+   const row=await tx.marineCrewMember.create({data:{marineAssetId:assetId,accountId:member.accountId,duty,status:'DRAFT'}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_CREATED',resource:'MarineCrewMember',resourceId:row.id,
+    metadata:{marineAssetId:assetId,organizationId:asset.organizationId,duty,status:'DRAFT',operationalReady:false}},tx);
+   return {id:row.id,marineAssetId:row.marineAssetId,duty:row.duty,status:row.status,revision:row.revision,
+    operationalReady:false,documents:[]};
+  });
+ }
  async listMine(accountId:string){
   const memberships=await this.db.organizationMember.findMany({where:{accountId,status:'ACTIVE',account:{status:'ACTIVE'},organization:{status:'ACTIVE',kind:{in:['DIVE_CENTER','MARINE_OPERATOR']}}},select:{organizationId:true}});
   const ids=memberships.map(x=>x.organizationId);if(!ids.length)return[];
