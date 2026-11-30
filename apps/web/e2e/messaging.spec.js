@@ -471,3 +471,25 @@ for(const denial of [401,403])test('list denial fences another list already pend
   await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
   await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
 });
+
+test('conversation list refresh preserves keyboard focus or returns it to Close',async({page})=>{
+  const {dialog}=await historyFixture(page);
+  const first=dialog.locator('[data-conversation-id="history-a"]');
+  const second=dialog.locator('[data-conversation-id="history-b"]');
+  const close=dialog.locator('[data-messages-close]');
+  await first.focus();
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(first).toBeFocused();
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(first).toBeFocused();
+  await page.route(/\/api\/v1\/messages\/conversations$/,route=>json(route,[]));
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(close).toBeFocused();
+  await expect(dialog.locator('[data-conversation-id]')).toHaveCount(0);
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(close).toBeFocused();
+});
