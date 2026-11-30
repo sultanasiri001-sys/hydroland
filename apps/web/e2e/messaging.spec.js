@@ -388,12 +388,31 @@ test('a disjoint latest page keeps the expanded history until the reader chooses
 });
 
 
-for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page})=>{
+for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page},testInfo)=>{
   const {dialog,select,control}=await historyFixture(page);
   await select('history-a');
   await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
   await page.waitForFunction(()=>window.__historyPending===0);
   await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+  // Record only synthetic request kinds, event names and source line numbers.
+  await page.evaluate(()=>{
+    const trace=[];
+    window.__denialListTrace=trace;
+    for(const event of ['visibilitychange','hydroland:profile-data-ready','hydroland:auth-changed']){
+      document.addEventListener(event,()=>trace.push({kind:event,ms:Math.round(performance.now())}),true);
+    }
+    const fetch=window.HydrolandAuth.authorizedFetch;
+    window.HydrolandAuth.authorizedFetch=function(path,...args){
+      if(path==='/messages/conversations'){
+        const frames=(new Error().stack||'').split('\n').flatMap(line=>{
+          const match=line.match(/hydroland-messages\.js(?:\?[^:\s]*)?:(\d+):(\d+)/);
+          return match?[match[1]+':'+match[2]]:[];
+        });
+        trace.push({kind:'list',ms:Math.round(performance.now()),frames});
+      }
+      return fetch.call(this,path,...args);
+    };
+  });
   const gate=deferred();
   let started=0;
   const listPattern=/\/api\/v1\/messages\/conversations$/;
@@ -407,8 +426,19 @@ for(const denial of [403,404])test('thread denial fences a pending stale list re
     return json(route,stale);
   };
   await page.route(listPattern,delayedList);
-  await page.evaluate(()=>{window.staleListDone=window.HydrolandMessages.reload()});
-  await expect.poll(()=>started).toBe(1);
+  await page.evaluate(()=>{
+    window.__denialListTrace.push({kind:'explicit reload',ms:Math.round(performance.now())});
+    window.staleListDone=window.HydrolandMessages.reload();
+  });
+  try{
+    await expect.poll(()=>started).toBe(1);
+  }catch(error){
+    const events=await page.evaluate(()=>window.__denialListTrace);
+    const evidence=JSON.stringify({denial,observedRequests:started,events});
+    console.log('Denial list refresh origins:',evidence);
+    await testInfo.attach('denial-list-refresh-origins',{body:evidence,contentType:'application/json'});
+    throw error;
+  }
   const threadPattern=/\/api\/v1\/messages\/conversations\/history-a$/;
   const deniedThread=route=>json(route,{message:'Conversation unavailable'},denial);
   await page.route(threadPattern,deniedThread);
