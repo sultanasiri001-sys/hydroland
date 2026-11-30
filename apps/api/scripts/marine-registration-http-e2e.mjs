@@ -97,6 +97,17 @@ try{
  await db.organizationMember.update({where:{id:boatMembership.id},data:{status:'ACTIVE'}});
  assert.equal(await db.marineCrewMember.count({where:{marineAssetId:crewBoat.id}}),1);
  pass('F02 revoked owner membership and unlinked crew deny unsafe mutation');
+ const correction=await ok(boatOwner,crewPath+'/'+created.id,'PATCH',{duty:'ENGINEER',expectedRevision:1});
+ assert.equal(correction.status,'DRAFT');assert.equal(correction.duty,'ENGINEER');assert.equal(correction.revision,2);
+ assert.equal((await call(boatOwner,crewPath+'/'+created.id,'PATCH',{duty:'CAPTAIN',expectedRevision:1})).status,409);
+ assert.equal((await call(otherOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:2})).status,403);
+ const removal=await ok(boatOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:2});
+ assert.equal(removal.status,'REMOVED');assert.equal(removal.preservedHistory,true);assert.equal(removal.operationalReady,false);
+ assert.equal((await call(boatOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:3})).status,409);
+ assert.equal((await db.marineCrewMember.findUnique({where:{id:created.id}})).status,'REMOVED');
+ assert.equal((await db.account.findUnique({where:{id:crewAccount.id}})).status,'ACTIVE');
+ pass('F02 draft correction uses current revision; removal preserves account and record without approval');
+
  console.log(`All ${checks} marine registration HTTP/PostgreSQL groups passed.`);
 }finally{
  if(triggerInstalled)await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "AuditEvent"`);await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${trigger}"()`);
