@@ -5,12 +5,11 @@ import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database/database.service';
 import { TrainingAuthorizationService } from './training-authorization.service';
 import { trainingCompletion } from './training-completion-policy';
-import { assertTrainingStandardCompletion, standardRequest } from './training-standard-store';
+import { assertTrainingStandardCompletion, standardRequest, type TrainingStandardCompletionBinding } from './training-standard-store';
 import { certificateCompletionReadiness } from './training-certificate-readiness';
-import { certificateActions, certificateActorProjection, certificateDecisionSnapshot, certificateEvidenceDigest, certificateHistory, certificateObject, certificateStateDigest, internalCertificate } from './training-certificate-presentation';
+import { certificateActions, certificateActorProjection, certificateDecisionSnapshot, certificateEvidenceDigest, certificateHistory, certificateObject, certificateRequiredExamEvidence, certificateStateDigest, internalCertificate } from './training-certificate-presentation';
 import { hasInstructorCenterAccess } from './training-center-scope';
 import { trainingCertificationSource } from './training-certification-contract';
-import type { TrainingStandardBinding } from './training-standard-profile';
 
 const graph = {
   enrollment: true,
@@ -261,7 +260,7 @@ export class TrainingCertificateService {
     });
   }
 
-  private async nativeEvidenceDigest(tx: Prisma.TransactionClient, row: TrainingCertificate & { trainingRecord: RecordGraph }, binding: TrainingStandardBinding) {
+  private async nativeEvidenceDigest(tx: Prisma.TransactionClient, row: TrainingCertificate & { trainingRecord: RecordGraph }, binding: TrainingStandardCompletionBinding) {
       const record = row.trainingRecord, enrollment = record.enrollment;
       const [source, participation, sessions, documents] = await Promise.all([
         tx.policyControl.findUnique({ where: { id: binding.profileId }, select: { id: true, state: true, updatedAt: true, metadata: true } }),
@@ -278,7 +277,7 @@ export class TrainingCertificateService {
           instructorAccountId: enrollment.instructorAccountId, centerOrganizationId: enrollment.centerOrganizationId, courseCode: enrollment.courseCode },
         record: { id: record.id, status: record.status, progressPercent: record.progressPercent, updatedAt: record.updatedAt,
           stages: record.stages.map(stage => ({ id: stage.id, skills: [...stage.skills].sort((a, b) => a.id.localeCompare(b.id)) })) },
-        source, participation, sessions, documents,
+        source, participation, sessions, documents,...certificateRequiredExamEvidence(binding.requiredExamEvidence),
       });
   }
 
