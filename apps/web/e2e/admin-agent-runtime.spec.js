@@ -154,7 +154,20 @@ test('background authorization preserves active task input and consent, then pol
  await expect(submit).toBeEnabled();await expect(reviewed).toBeChecked();expect(state.catalogReads).toBe(beforeSubmit);
  await submit.click();await expect(page.locator('[data-ai-feedback]')).toContainText('حُفظت المهمة');expect(state.writes).toHaveLength(1);expect(state.writes[0]).toMatchObject({kind:'queue',body:{reviewed:true,reason:'سبب مراجعة محفوظ أثناء تحديث الصلاحية',prompt:'مسودة تبقى قابلة للتحرير أثناء التحقق'}});
  await expect(reason).toHaveValue('');await expect(reviewed).not.toBeChecked();await submit.focus();
- const afterSave=state.catalogReads;await page.clock.fastForward(16_000);await expect.poll(()=>state.catalogReads).toBeGreaterThan(afterSave);await expect(page.locator('[data-ai-feedback]')).toContainText('تم تحميل');expect(state.writes).toHaveLength(1);
+ const afterSave=state.catalogReads;await page.clock.fastForward(16_000);await expect.poll(()=>state.catalogReads).toBeGreaterThan(afterSave);await expect(page.locator('[data-ai-feedback]')).toContainText('حُفظت المهمة');expect(state.writes).toHaveLength(1);
+});
+test('background results preserve the saved confirmation but fresh errors and explicit refresh remain visible',async({page})=>{
+ await page.clock.install();const state=await setup(page),form=page.locator('[data-ai-task-form]'),feedback=page.locator('[data-ai-feedback]');
+ await form.getByLabel('نوع مهمة الوكيل').selectOption('READ_OPERATIONS');await form.getByLabel('نص مهمة الوكيل').fill('مهمة لا تضيع رسالة حفظها أثناء تحديث النتائج');await review(form);
+ await form.getByRole('button').click();await expect(feedback).toContainText('حُفظت المهمة');expect(state.writes).toHaveLength(1);
+ state.tasks[0]={...state.tasks[0],state:'COMPLETED',result:'نتيجة حديثة من تحديث الخلفية'};state.delay=true;
+ try{
+  await page.clock.fastForward(16_000);await expect.poll(()=>typeof state.release).toBe('function');
+  await expect(feedback).toContainText('حُفظت المهمة');
+ }finally{state.delay=false;state.release?.();}
+ await expect(page.locator('[data-ai-refresh]')).toBeEnabled();await expect(page.locator('[data-ai-task-list] pre')).toHaveText('نتيجة حديثة من تحديث الخلفية');await expect(feedback).toContainText('حُفظت المهمة');
+ state.failCatalog=true;await page.clock.fastForward(16_000);await expect(feedback).toContainText('تعذر قراءة حالة الوكلاء.');await expect(page.locator('[data-ai-refresh]')).toBeEnabled();
+ state.failCatalog=false;await page.locator('[data-ai-refresh]').click();await expect(feedback).toContainText('تم تحميل');expect(state.writes).toHaveLength(1);
 });
 test('periodic role revocation clears private AI state even while a task form is being edited',async({page})=>{
  await page.clock.install();const state=await setup(page,{tasks:[task()]}),form=page.locator('[data-ai-task-form]');
