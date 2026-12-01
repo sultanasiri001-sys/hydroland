@@ -485,3 +485,6 @@ test('planning rejects duplicate identities rather than silently dropping a rese
 test('planning never hides a violation in actual historical evidence',()=>{
  const past=historyV2();past[0].maximumDepthMetres=8;has(planning([plan(3)],policyV2(),past,skills()),'PROGRESSION_DEPTH');
 });
+
+test('optional documentary bottom seconds preserve qualification and are not a new alternative',()=>{const h=historyV2(),legacy=evaluateV2(policyV2(),h);h.forEach(d=>d.bottomSeconds=0);assert.deepEqual(evaluateV2(policyV2(),h),legacy);h[0].bottomSeconds=1200;assert.equal(evaluateV2(policyV2(),h).complete,true);});
+for(const[name,value]of[['negative',-1],['fractional',1.5],['over submerged',1201],['string','1200'],['NaN',NaN]])test(`v2 rejects invalid optional documentary bottom seconds: ${name}`,()=>{const h=historyV2();h[0].bottomSeconds=value;assert.throws(()=>evaluateV2(policyV2(),h),DiveProgressionError);});

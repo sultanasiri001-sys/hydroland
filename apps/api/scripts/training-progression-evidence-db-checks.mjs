@@ -48,7 +48,7 @@ function profile(cap = 2, timeZone = 'Asia/Riyadh') {
   };
 }
 
-async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', { legacyHistoricalParticipation = false } = {}) {
+async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', { legacyHistoricalParticipation = false, minimumBottomMinutes = 0, bottomSeconds } = {}) {
   assert.equal(legacyHistoricalParticipation, true, 'This 2020 agency-evidence fixture requires explicit legacy review, not fabricated historical D01 consent');
   const participationKey = { category: 'TRAINING', ruleKey: 'PARTICIPANT_ELIGIBILITY' };
   ids.participationPolicyBefore = await tx.policyControl.findUnique({ where: { category_ruleKey: participationKey } });
@@ -67,6 +67,7 @@ async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', 
   await tx.diverProfile.create({ data: { accountId: student.id, dateOfBirth: new Date('1990-01-01') } });
   await tx.credential.create({ data: { personId: instructor.personId, issuer: 'TEST_AGENCY', title: 'SYNTHETIC_INSTRUCTOR', verificationStatus: 'VERIFIED', issuedAt: new Date('2000-01-01'), expiresAt: new Date('2099-01-01') } });
   const sourceProfile = profile(cap, timeZone);
+  sourceProfile.requirements.minimumOpenWaterMinutes = minimumBottomMinutes;
   const source = await createTrainingStandardDraft(tx, author.id, { profile: sourceProfile, reason: 'Synthetic isolated CI evidence, no operational approval' });
   ids.source = source.id;
   let row = await tx.policyControl.findUniqueOrThrow({ where: { id: source.id } });
@@ -97,7 +98,7 @@ async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', 
     const session = await tx.trainingSession.create({ data: { trainingRecordId: enrollment.record.id, instructorAccountId: instructor.id, status: 'COMPLETED', startsAt: new Date(Date.parse(startedAt) - 60000), endsAt: new Date(Date.parse(endedAt) + 60000), evidence } });
     sessions.push(session);
     dives.push({ id: randomUUID(), sessionId: session.id, environment: 'OPEN_WATER', startedAt, endedAt, kind: 'QUALIFYING', qualifyingNumber: i + 1, maximumDepthMetres: i ? 11 : 7,
-      submergedSeconds: gas && i === 0 ? 30 : 1200, depthThresholdMetres: 3, secondsAtOrDeeperThanThreshold: gas && i === 0 ? 20 : 900, breathedGasLitres: gas && i === 0 ? 1250 : null });
+      submergedSeconds: gas && i === 0 ? 30 : 1200, depthThresholdMetres: 3, secondsAtOrDeeperThanThreshold: gas && i === 0 ? 20 : 900, breathedGasLitres: gas && i === 0 ? 1250 : null, ...(bottomSeconds ? { bottomSeconds: bottomSeconds[i] } : {}) });
   }
   // Every baseline goes through the real document producer and authorization.
   // Only transaction ownership is adapted: all queries join this real outer tx.
@@ -107,6 +108,7 @@ async function fixture(tx, ids, cap = 2, gas = false, timeZone = 'Asia/Riyadh', 
   const unusedSources = new Proxy({}, { get() { return () => { throw new Error('Unexpected source-binding path in isolated document fixture'); }; } });
   const documents = new DocumentPersistenceService(scopedDb, new DocumentAuthorizationService(scopedDb), unusedSources);
   const columns = ['id', 'sessionId', 'environment', 'startedAt', 'endedAt', 'kind', 'qualifyingNumber', 'maximumDepthMetres', 'submergedSeconds', 'depthThresholdMetres', 'secondsAtOrDeeperThanThreshold', 'breathedGasLitres'];
+  if (bottomSeconds) columns.push('bottomSeconds');
   const fields = ['trainingEnrollmentId', 'studentAccountId', 'instructorAccountId', 'trainingStandardHash'].map(key => ({ key, labelAr: key, labelEn: key, type: 'TEXT', required: true }));
   fields.push({ key: 'openWaterDives', labelAr: 'Synthetic dives', labelEn: 'Synthetic dives', type: 'TABLE', required: true, options: columns });
   const template = await documents.createTemplate(author.id, { organizationId: center.id, code: 'TRAINING-DIVE-LOG', titleAr: 'Synthetic only', titleEn: 'Synthetic only', department: 'TRAINING', fields });
@@ -142,6 +144,13 @@ const utcHour = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 const safeOffset = Math.max(-12, Math.min(12, Math.round(12 - utcHour)));
 const safeSyntheticTimeZone = safeOffset === 0 ? 'Etc/GMT' : `Etc/GMT${safeOffset > 0 ? '-' : '+'}${Math.abs(safeOffset)}`;
 const check = (name, mutate, accepted = false, cap = 2, timeZone = 'Asia/Riyadh') => cases.push({ name, mutate, accepted, cap, timeZone });
+// Real document workflow retains a new scalar column only for the additive source.
+const bottomCheck=(name,mutate,accepted=false)=>{check(name,mutate,accepted);Object.assign(cases.at(-1),{minimumBottomMinutes:40,bottomSeconds:[1200,1200]});};
+bottomCheck('additional signed bottom total accepted at exact threshold',async()=>{},true);
+bottomCheck('additional signed bottom total rejects one missing second',async(_tx,f)=>{f.payload.openWaterDives[0].bottomSeconds=1199;await f.savePayload();});
+bottomCheck('additional signed bottom total has no submerged-time fallback',async(_tx,f)=>{delete f.payload.openWaterDives[0].bottomSeconds;await f.savePayload();});
+bottomCheck('additional bottom total is not satisfied by gas-qualified short duration',async(_tx,f)=>{const d=f.payload.openWaterDives[0];Object.assign(d,{bottomSeconds:20,submergedSeconds:30,secondsAtOrDeeperThanThreshold:20,breathedGasLitres:1250});await f.savePayload();});
+for(const[name,value]of[['negative',-1],['fractional',1.5],['over submerged',1201]])bottomCheck(`invalid signed bottom total: ${name}`,async(_tx,f)=>{f.payload.openWaterDives[0].bottomSeconds=value;await f.savePayload();});
 check('complete v2 time-depth proof', async () => {}, true);
 check('gas alternative below time threshold', async () => {}, true);
 cases.at(-1).gas = true;
@@ -305,13 +314,14 @@ try {
   assert.notEqual(trainingStandardHash(original), trainingStandardHash(changed));
   const missing = clone(original); delete missing.diveProgression;
   assert.throws(() => parseTrainingStandard(missing));
-  const legacy = clone(original); legacy.requirements.minimumOpenWaterMinutes = 1;
-  assert.throws(() => parseTrainingStandard(legacy));
+  const additional = clone(original); additional.requirements.minimumOpenWaterMinutes = 1;
+  assert.equal(parseTrainingStandard(additional).requirements.minimumOpenWaterMinutes, 1);
+  assert.notEqual(trainingStandardHash(original), trainingStandardHash(additional));
   for (const entry of cases) {
     const ids = { accounts: [], persons: [] };
     try {
       await db.$transaction(async tx => {
-        const f = await fixture(tx, ids, entry.cap, entry.gas, entry.timeZone, { legacyHistoricalParticipation: true });
+        const f = await fixture(tx, ids, entry.cap, entry.gas, entry.timeZone, { legacyHistoricalParticipation: true, minimumBottomMinutes: entry.minimumBottomMinutes ?? 0, bottomSeconds: entry.bottomSeconds });
         // Every negative begins with a proven-valid fixture, so an unrelated gate
         // cannot make a broken mutation look like regression coverage.
         assert.deepEqual(await assertTrainingStandardCompletion(tx, f.enrollment.id), f.binding);

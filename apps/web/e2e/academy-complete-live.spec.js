@@ -314,3 +314,63 @@ test('No-Code operational sources are authored as structured non-water profiles,
     await testInfo.attach('source-profile-no-code-evidence',{body:JSON.stringify({suite:'ACADEMY_STRUCTURED_OPERATIONAL_SOURCE_NO_CODE_BROWSER',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,responsiveWeb:true,nativeMobileDeviceAcceptance:false,domainId:domain.id,agencyId:agency.id,courseId:course.id,sourceProfileId:drafted.id,sourceProfileHash:drafted.contentHash,offerId:provision.offerId,structuredForm:true,independentApproval:true,exactAgencyAndCoursePin:true,nonWaterContext:'ONLINE',depthInputOmitted:true,revocationDeniedCurrentCatalog:true,originalEnrollmentsSessionsSkillsCertificatesFinanceUnchanged:true,runtimeCodeUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,requests:f.requests,limitations:['Synthetic sources and human review references are test data, not real agency authority or content licences.','Source authoring does not activate enrollment, sign practical competence, issue a certificate or execute finance.']},null,2),contentType:'application/json'});
   }finally{await Promise.allSettled(contexts.map(c=>c.close()));await f.close();}
 });
+
+
+test('No-Code diving sources author V2 limits and additional bottom time through real HTTP and independent review, retaining prior approved versions',async({browser},testInfo)=>{
+  f=await createAcademyAcceptanceFixture({serveWeb:true});
+  const runtime=await runtimeFingerprint(),contexts=[];
+  const context=async options=>{const c=await browser.newContext(options);contexts.push(c);return c;};
+  const snapshot=async()=>JSON.stringify(await Promise.all([f.db.trainingEnrollment.findMany(),f.db.trainingRecord.findMany(),f.db.trainingSession.findMany(),f.db.trainingSkill.findMany(),f.db.trainingCertificate.findMany(),f.db.financeEntry.findMany()]));
+  try{
+    const before=await snapshot();
+    const author=await boot(await context({viewport:{width:1440,height:1000}}),f.author);
+    const reviewer=await boot(await context({viewport:{width:1440,height:1000}}),f.reviewer,'admin','en');
+    const suffix=randomUUID().slice(0,8).toUpperCase(),programCode='QA_DIVE_'+suffix;
+    const domain=await createNode(author,reviewer,{kind:'DOMAIN',code:'QA_DIVE_DOMAIN_'+suffix,title:'Synthetic water source domain '+suffix});
+    const agency=await createNode(author,reviewer,{kind:'AGENCY',code:'QA_DIVE_AGENCY_'+suffix,title:'Synthetic water source agency '+suffix,parentId:domain.id});
+    await tab(author,'standards');let host=form(author,'operational-standard');
+    await expect(host.locator('textarea[name="profile"],textarea[name="json"]')).toHaveCount(0);
+    await input(host,'agencyCode').selectOption(agency.code.toUpperCase());
+    for(const[name,value]of Object.entries({programCode,level:'SYNTHETIC_DIVE',edition:'SYNTHETIC_DIVE_A',minimumAge:'18',minimumCompletedSessions:'2',instructorCredentialTitles:'SYNTHETIC_DIVE_INSTRUCTOR',requiredSkillCodes:'SYNTHETIC_ENTRY_SKILL',reason:reference}))await input(host,name).fill(value);
+    const source=host.locator('[data-standard-source]').first();await input(source,'sourceAuthority').selectOption('AGENCY');
+    for(const[name,value]of Object.entries({sourceReference:reference,sourceEdition:'SYNTHETIC_DIVE_A',sourceLocator:'Synthetic source clauses only; no agency authority'}))await input(source,name).fill(value);
+    const band=host.locator('[data-standard-supervision]').first();await input(band,'standardEnvironment').selectOption('OPEN_WATER');
+    for(const[name,value]of Object.entries({bandMinimumAge:'18',bandMaximumAge:'120',studentsPerInstructor:'1',maximumDepthMetres:'18'}))await input(band,name).fill(value);
+    await input(host,'diveProgressionEnabled').check();
+    await expect(input(host,'diveTimeZone')).toHaveValue('');await expect(input(host,'qualificationMinimumDepth')).toHaveValue('');
+    for(const[name,value]of Object.entries({diveTimeZone:'UTC',minimumOpenWaterMinutes:'37',qualificationMinimumDepth:'3',qualificationMinimumPercent:'61',maximumDivesPerDay:'3',maximumDivesAfterConfined:'2'}))await input(host,name).fill(value);
+    await input(host,'depthFractionComparison').selectOption('MORE_THAN');
+    await input(host,'useSubmergedSeconds').check();await input(host,'minimumSubmergedSeconds').fill('420');
+    await input(host,'useBreathedGas').check();await input(host,'minimumBreathedGasLitres').fill('850.5');
+    let dive=host.locator('[data-dive-qualifying]').first();await input(dive,'qualifyingMaximumDepth').fill('12');await input(dive,'qualifyingRequiredSkills').fill('SYNTHETIC_ENTRY_SKILL');
+    await host.locator('[data-academy-action="dive-qualifying-add"]').click();dive=host.locator('[data-dive-qualifying]').nth(1);await input(dive,'qualifyingMaximumDepth').fill('17');await input(dive,'qualifyingRequiredSkills').fill('SYNTHETIC_ENTRY_SKILL');
+    await host.locator('[data-academy-action="dive-experience-add"]').click();const experience=host.locator('[data-dive-experience]');await input(experience,'experienceAfterDive').fill('1');await input(experience,'experienceMaximumDepth').fill('11');
+    await host.locator('[data-academy-action="dive-day-depth-add"]').click();const cap=host.locator('[data-dive-day-depth]');await input(cap,'dayDiveNumber').fill('2');await input(cap,'dayMaximumDepth').fill('14');
+    await screenshot(author,testInfo,'16-structured-diving-policy-ar-desktop');
+    const drafted=await save(author,host,'/training/standards');
+    expect(drafted.state).toBe('REVIEW');expect(drafted.profile.requirements).toMatchObject({minimumOpenWaterDives:2,minimumOpenWaterMinutes:37});
+    expect(drafted.profile.diveProgression).toEqual({schemaVersion:2,timeZone:'UTC',qualification:{minimumDepthMetres:3,minimumPercentAtDepth:61,depthFractionComparison:'MORE_THAN',alternatives:[{metric:'SUBMERGED_SECONDS',minimum:420},{metric:'BREATHED_GAS_LITRES',minimum:850.5}]},qualifyingDives:[{number:1,maximumDepthMetres:12,requiredSkillCodesBeforeDive:['SYNTHETIC_ENTRY_SKILL']},{number:2,maximumDepthMetres:17,requiredSkillCodesBeforeDive:['SYNTHETIC_ENTRY_SKILL']}],experienceLimits:[{afterQualifyingDive:1,maximumDepthMetres:11}],dayLimits:{maximumDives:3,afterConfinedWaterMaximumDives:2,depthLimits:[{diveOfDay:2,maximumDepthMetres:14}]}});
+    await tab(reviewer,'standards');await refresh(reviewer);
+    let decision=panel(reviewer).locator('[data-academy-standard="'+drafted.id+'"] [data-academy-form="standard-decision"]');
+    await input(decision,'approvalReference').fill(reference);await input(decision,'validUntil').fill(localDate(f.dates.validUntil));await input(decision,'reviewed').check();
+    const approved=await save(reviewer,decision,'/training/standards/'+drafted.id+'/decision','POST','button[value="APPROVE"]');
+    expect(approved.state).toBe('APPROVED');expect(approved.contentHash).toBe(drafted.contentHash);
+    const original=JSON.stringify(await f.db.policyControl.findUniqueOrThrow({where:{id:drafted.id}}));
+    await tab(author,'standards');await refresh(author);
+    await panel(author).locator('[data-academy-action="standard-copy"][data-id="'+drafted.id+'"]').click();host=form(author,'operational-standard');
+    await expect(input(host,'minimumOpenWaterMinutes')).toHaveValue('37');await expect(input(host,'diveTimeZone')).toHaveValue('UTC');
+    await input(host,'edition').fill('SYNTHETIC_DIVE_B');await input(host,'minimumOpenWaterMinutes').fill('43');await input(host,'qualificationMinimumPercent').fill('62');await input(host.locator('[data-dive-qualifying]').nth(1),'qualifyingMaximumDepth').fill('18');await input(host,'reason').fill(reference+' NEW SOURCE VERSION');
+    await author.evaluate(()=>window.HydrolandI18n.setLocale('en'));
+    await expect(host.getByLabel('Required total bottom time in minutes')).toHaveValue('43');
+    await expect(host.locator('#hl-academy-bottom-time-help')).toContainText('does not replace each dive');
+    await author.setViewportSize({width:390,height:844});await noOverflow(author);await screenshot(author,testInfo,'17-diving-source-new-edition-en-mobile');
+    const revised=await save(author,host,'/training/standards');
+    expect(revised.id).not.toBe(drafted.id);expect(revised.state).toBe('REVIEW');expect(revised.contentHash).not.toBe(drafted.contentHash);expect(revised.profile.requirements.minimumOpenWaterMinutes).toBe(43);expect(revised.profile.diveProgression.qualifyingDives[1].maximumDepthMetres).toBe(18);
+    await refresh(reviewer);decision=panel(reviewer).locator('[data-academy-standard="'+revised.id+'"] [data-academy-form="standard-decision"]');
+    await input(decision,'approvalReference').fill(reference+' INDEPENDENT NEW VERSION');await input(decision,'validUntil').fill(localDate(f.dates.validUntil));await input(decision,'reviewed').check();
+    const approvedRevision=await save(reviewer,decision,'/training/standards/'+revised.id+'/decision','POST','button[value="APPROVE"]');expect(approvedRevision.contentHash).toBe(revised.contentHash);expect(approvedRevision.state).toBe('APPROVED');
+    expect(JSON.stringify(await f.db.policyControl.findUniqueOrThrow({where:{id:drafted.id}}))).toBe(original);
+    expect(await snapshot()).toBe(before);expect(f.externalAttempts).toEqual([]);const after=await runtimeFingerprint();expect(after.hash).toBe(runtime.hash);
+    await testInfo.attach('diving-source-no-code-evidence',{body:JSON.stringify({suite:'ACADEMY_STRUCTURED_DIVING_SOURCE_NO_CODE_BROWSER',synthetic:true,realNestHttpPostgreSQL:true,mockedApiResponses:0,structuredForm:true,sourceAgencyId:agency.id,programCode,originalProfileId:drafted.id,originalProfileHash:drafted.contentHash,revisedProfileId:revised.id,revisedProfileHash:revised.contentHash,independentApproval:true,additionalBottomTimeRule:true,divingPolicyAuthoredFromScratch:true,priorApprovedSourceImmutable:true,originalEnrollmentsSessionsSkillsCertificatesFinanceUnchanged:true,runtimeBefore:runtime.hash,runtimeAfter:after.hash,requests:f.requests,limitations:['Synthetic sources and review references do not adopt SSI or another agency standard.','Source authoring alone does not prove bottom-time measurement, actual training, certification, content rights or operational acceptance.']},null,2),contentType:'application/json'});
+  }finally{await Promise.allSettled(contexts.map(c=>c.close()));await f.close();}
+});

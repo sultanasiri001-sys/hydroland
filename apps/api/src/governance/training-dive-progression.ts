@@ -47,7 +47,7 @@ export type VerifiedDiveEvidence = {
   bottomMinutes: number;
   maximumDepthMetres: number;
 };
-export type VerifiedDiveEvidenceV2 = Omit<VerifiedDiveEvidence, 'bottomMinutes'> & { qualificationEvidence: VerifiedQualificationEvidence };
+export type VerifiedDiveEvidenceV2 = Omit<VerifiedDiveEvidence, 'bottomMinutes'> & { qualificationEvidence: VerifiedQualificationEvidence; bottomSeconds?: number };
 type AnyVerifiedDive = VerifiedDiveEvidence | VerifiedDiveEvidenceV2;
 export type VerifiedPreDiveSkill = { code: string; profileHash: string; completedAt: string };
 export type DiveProgressionViolation = { code: string; diveId: string };
@@ -201,14 +201,20 @@ function parseConfinedActivity(value: unknown, policy: DiveProgressionPolicyV2, 
   return { id: string(row.id), profileHash: row.profileHash as string, environment: row.environment, startsAt: row.startsAt as string, endsAt: row.endsAt as string };
 }
 function parseDive(value: unknown, policy: DiveProgressionPolicy): AnyVerifiedDive {
-  const row = object(value, ['id', 'profileHash', 'kind', 'qualifyingNumber', 'startsAt', 'endsAt', 'maximumDepthMetres', policy.schemaVersion === 1 ? 'bottomMinutes' : 'qualificationEvidence']);
+  // Optional documentary bottom time is distinct from qualification measurements.
+  // Old v2 evidence retains its exact shape; other unknown keys still fail closed.
+  const hasBottomSeconds = policy.schemaVersion === 2 && !!value && typeof value === 'object' && Object.hasOwn(value, 'bottomSeconds');
+  const row = object(value, ['id', 'profileHash', 'kind', 'qualifyingNumber', 'startsAt', 'endsAt', 'maximumDepthMetres', policy.schemaVersion === 1 ? 'bottomMinutes' : 'qualificationEvidence', ...(hasBottomSeconds ? ['bottomSeconds'] : [])]);
   if (row.kind !== 'QUALIFYING' && row.kind !== 'EXPERIENCE') invalid();
   const qualifyingNumber = row.kind === 'QUALIFYING' ? integer(row.qualifyingNumber, 1, 200) : null;
   if (row.kind === 'EXPERIENCE' && row.qualifyingNumber !== null) invalid();
   const start = timestamp(row.startsAt), end = timestamp(row.endsAt);
   if (end <= start) invalid();
   const common = { id: string(row.id), profileHash: hash(row.profileHash), kind: row.kind as VerifiedDiveEvidence['kind'], qualifyingNumber, startsAt: row.startsAt as string, endsAt: row.endsAt as string, maximumDepthMetres: depth(row.maximumDepthMetres) };
-  if (policy.schemaVersion === 2) return { ...common, qualificationEvidence: parseQualificationEvidence(row.qualificationEvidence, end - start, common.maximumDepthMetres, policy.qualification) };
+  if (policy.schemaVersion === 2) {
+    const qualificationEvidence = parseQualificationEvidence(row.qualificationEvidence, end - start, common.maximumDepthMetres, policy.qualification);
+    return { ...common, qualificationEvidence, ...(hasBottomSeconds ? { bottomSeconds: integer(row.bottomSeconds, 0, qualificationEvidence.submergedSeconds) } : {}) };
+  }
   const bottomMinutes = integer(row.bottomMinutes, 1, 1440);
   if (bottomMinutes * 60000 > end - start) invalid();
   return { ...common, bottomMinutes };

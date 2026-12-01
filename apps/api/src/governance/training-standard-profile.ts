@@ -19,6 +19,7 @@ export type TrainingStandardProfile = {
     minimumAge: number;
     minimumCompletedSessions: number;
     minimumOpenWaterDives: number;
+    /** Additional signed bottom-time total, not a per-dive qualification alternative. */
     minimumOpenWaterMinutes: number;
     instructorCredentialTitles: string[];
     prerequisites: Array<{ issuer: string; title: string }>;
@@ -109,7 +110,7 @@ export function parseTrainingStandard(value: unknown): TrainingStandardProfile {
       throw error;
     }
     if (diveProgression.qualifyingDives.some(rule => rule.requiredSkillCodesBeforeDive.some(code => !requiredSkillCodes.includes(code)))) fail('INVALID_STANDARD', 'متطلبات ما قبل الغوص يجب أن تكون ضمن مهارات البرنامج الموثقة.');
-    if (minimumOpenWaterDives !== diveProgression.qualifyingDives.length || minimumOpenWaterMinutes !== 0) fail('INVALID_STANDARD', 'عدد الغوصات يطابق التسلسل؛ لا يضاف إجمالي دقائق بديل إلى سياسة الأدلة.');
+    if (minimumOpenWaterDives !== diveProgression.qualifyingDives.length) fail('INVALID_STANDARD', 'عدد الغوصات يجب أن يطابق تسلسل سياسة الأدلة.');
   } else if (minimumOpenWaterDives > 0 || minimumOpenWaterMinutes > 0) fail('DIVE_PROGRESSION_POLICY_REQUIRED', 'برنامج الغوص يتطلب سياسة تدرج موثقة ضمن بصمة المصدر.');
   return { agencyCode, programCode, level: text(input.level, 80), edition: text(input.edition, 80), sources, ...(diveProgression ? { diveProgression } : {}),
     requirements: { minimumAge: integer(requirements.minimumAge, 120), minimumCompletedSessions: integer(requirements.minimumCompletedSessions, 10000), minimumOpenWaterDives, minimumOpenWaterMinutes, instructorCredentialTitles: strings(requirements.instructorCredentialTitles, true), prerequisites, requiredSkillCodes, requiredFormCodes: strings(requirements.requiredFormCodes), supervision } };
@@ -169,11 +170,11 @@ export function assertTrainingStageContext(context:Record<string,unknown>,delive
   if(isNonWaterTrainingEnvironment(context.environment)&&deliveryMode!==trainingContextDeliveryMode(context.environment)&&deliveryMode!=='BLENDED')
     fail('TRAINING_STAGE_CONTEXT_REQUIRED','اختر مرحلة أصلية بطريقة تقديم تطابق سياق البرنامج المعتمد.');
 }
-export function trainingCompletionGaps(profile: TrainingStandardProfile, evidence: { completedSessions: number; completedSkillCodes: string[]; verifiedFormCodes: string[]; verifiedOpenWaterDives: number; verifiedOpenWaterMinutes: number }) {
+export function trainingCompletionGaps(profile: TrainingStandardProfile, evidence: { completedSessions: number; completedSkillCodes: string[]; verifiedFormCodes: string[]; verifiedOpenWaterDives: number; verifiedOpenWaterBottomSeconds: number }) {
   const gaps: string[] = [];
   if (!Number.isSafeInteger(evidence.completedSessions) || evidence.completedSessions < profile.requirements.minimumCompletedSessions) gaps.push('STANDARD_SESSIONS_REQUIRED');
   if (!Number.isSafeInteger(evidence.verifiedOpenWaterDives) || evidence.verifiedOpenWaterDives < profile.requirements.minimumOpenWaterDives) gaps.push('STANDARD_DIVES_REQUIRED');
-  if (!Number.isSafeInteger(evidence.verifiedOpenWaterMinutes) || evidence.verifiedOpenWaterMinutes < profile.requirements.minimumOpenWaterMinutes) gaps.push('STANDARD_WATER_MINUTES_REQUIRED');
+  if (!Number.isSafeInteger(evidence.verifiedOpenWaterBottomSeconds) || evidence.verifiedOpenWaterBottomSeconds < profile.requirements.minimumOpenWaterMinutes * 60) gaps.push('STANDARD_WATER_MINUTES_REQUIRED');
   if (profile.requirements.requiredSkillCodes.some(code => !evidence.completedSkillCodes.includes(code))) gaps.push('STANDARD_SKILLS_REQUIRED');
   if (profile.requirements.requiredFormCodes.some(code => !evidence.verifiedFormCodes.includes(code))) gaps.push('STANDARD_FORMS_REQUIRED');
   return gaps;

@@ -246,23 +246,30 @@ async function boundTrainingEvidence(tx: Prisma.TransactionClient, enrollmentId:
   if(history.length>2000)throw new ConflictException('يلزم جرد كامل لتوقيعات المدربين السابقين قبل الإتمام.');
   const acceptedSkills=signedSkills.filter(skill=>skill.signedOffByInstructorId===enrollment.instructorAccountId||history.some(event=>{const metadata=json(event.metadata);return event.resourceId===skill.id&&metadata.assessedByAccountId===skill.signedOffByInstructorId&&metadata.signedOffAt===skill.signedOffAt?.toISOString()&&metadata.status==='COMPETENT';}));
   const completedSkillCodes=acceptedSkills.map(skill=>skill.skillCode);
-  let qualifyingDives = 0;
+  let qualifyingDives = 0, qualifyingBottomSeconds = 0;
   if (progressionPolicy && progressionEvidence) {
     try {
       const result = evaluateDiveProgression(progressionPolicy, progressionEvidence.dives, acceptedSkills.map(skill => ({ code: skill.skillCode, profileHash: binding.profileHash, completedAt: skill.signedOffAt!.toISOString() })), now.toISOString(), progressionEvidence.confined);
       qualifyingDives = result.completedQualifyingDives;
       if (result.violations.length) throw new ConflictException({ code: 'TRAINING_DIVE_PROGRESSION_REQUIRED', violations: result.violations, message: 'أدلة الغوص لا تستوفي تسلسل البرنامج أو حدوده المرتبطة بالمصدر.' });
+      // Qualification remains mandatory. Only explicit signed bottom measurements
+      // from its valid qualifying dives satisfy an ADDITIONAL source total.
+      for (const dive of progressionEvidence.dives.filter(row => row.kind === 'QUALIFYING')) {
+        if (profile.requirements.minimumOpenWaterMinutes > 0 && dive.bottomSeconds === undefined)
+          throw new TrainingStandardError('DIVE_EVIDENCE_INVALID', 'يلزم زمن قاع صريح موثق لكل غوصة مؤهلة عند اشتراط إجمالي زمن القاع.');
+        qualifyingBottomSeconds += dive.bottomSeconds ?? 0;
+      }
     } catch (error) {
       if (error instanceof DiveProgressionError) throw new ConflictException({ code: 'DIVE_EVIDENCE_INVALID', message: 'صيغة أدلة الغوص أو تاريخ المياه المحصورة لا تستوفي سياسة المصدر.' });
       throw error;
     }
   }
-  return { enrollment, profile, binding, documents, verifiedFormCodes, acceptedSkills, completedSkillCodes, progressionPolicy, progressionEvidence, qualifyingDives };
+  return { enrollment, profile, binding, documents, verifiedFormCodes, acceptedSkills, completedSkillCodes, progressionPolicy, progressionEvidence, qualifyingDives, qualifyingBottomSeconds };
 }
 export async function assertTrainingStandardCompletion(tx: Prisma.TransactionClient, enrollmentId: string):Promise<TrainingStandardCompletionBinding> {
-  const { enrollment, profile, binding, verifiedFormCodes, completedSkillCodes, qualifyingDives } = await boundTrainingEvidence(tx, enrollmentId);
+  const { enrollment, profile, binding, verifiedFormCodes, completedSkillCodes, qualifyingDives, qualifyingBottomSeconds } = await boundTrainingEvidence(tx, enrollmentId);
   const record = enrollment.record;
-  const gaps = trainingCompletionGaps(profile, { completedSessions: record?.sessions.filter(session => session.status === 'COMPLETED').length || 0, completedSkillCodes, verifiedFormCodes, verifiedOpenWaterDives: qualifyingDives, verifiedOpenWaterMinutes: 0 });
+  const gaps = trainingCompletionGaps(profile, { completedSessions: record?.sessions.filter(session => session.status === 'COMPLETED').length || 0, completedSkillCodes, verifiedFormCodes, verifiedOpenWaterDives: qualifyingDives, verifiedOpenWaterBottomSeconds: qualifyingBottomSeconds });
   if (gaps.length) throw new ConflictException({ code: 'TRAINING_STANDARD_EVIDENCE_REQUIRED', gaps, message: 'لم تكتمل أدلة برنامج المنظمة: المهارات والجلسات والنماذج والغوصات الموثقة.' });
   const academy=await linkedAcademyPolicy(tx,enrollment);
   if(academy?.policy.requiredExamKeys?.length){
