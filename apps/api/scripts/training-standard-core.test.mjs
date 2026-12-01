@@ -25,7 +25,7 @@ function fixture(agencyCode = 'TEST_AGENCY') {
 }
 const now = () => new Date();
 const credential = (issuer = 'TEST_AGENCY') => ({issuer,title:'SYNTHETIC_INSTRUCTOR',verificationStatus:'VERIFIED',issuedAt:new Date('2020-01-01'),expiresAt:new Date('2099-01-01')});
-const complete = () => ({completedSessions:2,completedSkillCodes:['TEST_MASK','TEST_ASCENT'],verifiedFormCodes:['TEST_WAIVER'],verifiedOpenWaterDives:2,verifiedOpenWaterMinutes:20});
+const complete = () => ({completedSessions:2,completedSkillCodes:['TEST_MASK','TEST_ASCENT'],verifiedFormCodes:['TEST_WAIVER'],verifiedOpenWaterDives:2,verifiedOpenWaterBottomSeconds:1200});
 
 test('profile parsing normalizes the agency without hardcoding an agency list',()=>{
   const profile=fixture('test_new_agency');assert.equal(core.parseTrainingStandard(profile).agencyCode,'TEST_NEW_AGENCY');
@@ -63,5 +63,6 @@ test('age-specific supervision changes without changing the course agency',()=>{
 });
 test('unknown environment or under-age participant fails closed',()=>{assert.throws(()=>core.trainingSupervisionLimits(fixture(),9,'OPEN_WATER'));assert.throws(()=>core.trainingSupervisionLimits(fixture(),20,'POOL'));});
 test('overlapping age limits intersect conservatively',()=>{const p=fixture();p.requirements.supervision.push({environment:'OPEN_WATER',minimumAge:10,maximumAge:120,studentsPerInstructor:1,maximumDepthMetres:5});assert.deepEqual(core.trainingSupervisionLimits(p,12,'OPEN_WATER'),{studentsPerInstructor:1,maximumDepthMetres:5});});
-test('completion requires all programme-specific evidence',()=>{assert.deepEqual(core.trainingCompletionGaps(fixture(),complete()),[]);const gaps=core.trainingCompletionGaps(fixture(),{completedSessions:0,completedSkillCodes:[],verifiedFormCodes:[],verifiedOpenWaterDives:0,verifiedOpenWaterMinutes:0});assert.deepEqual(gaps,['STANDARD_SESSIONS_REQUIRED','STANDARD_DIVES_REQUIRED','STANDARD_SKILLS_REQUIRED','STANDARD_FORMS_REQUIRED']);});
-test('aggregate session minutes cannot replace the v2 qualification contract',()=>{const p=fixture();p.requirements.minimumOpenWaterMinutes=20;assert.throws(()=>core.parseTrainingStandard(p),{code:'INVALID_STANDARD'});});
+test('completion requires all programme-specific evidence',()=>{assert.deepEqual(core.trainingCompletionGaps(fixture(),complete()),[]);const gaps=core.trainingCompletionGaps(fixture(),{completedSessions:0,completedSkillCodes:[],verifiedFormCodes:[],verifiedOpenWaterDives:0,verifiedOpenWaterBottomSeconds:0});assert.deepEqual(gaps,['STANDARD_SESSIONS_REQUIRED','STANDARD_DIVES_REQUIRED','STANDARD_SKILLS_REQUIRED','STANDARD_FORMS_REQUIRED']);});
+test('additional total bottom time is source-bound without replacing v2 qualification',()=>{const p=fixture(), original=core.trainingStandardBinding('profile',p);p.requirements.minimumOpenWaterMinutes=80;assert.equal(core.parseTrainingStandard(p).requirements.minimumOpenWaterMinutes,80);assert.deepEqual(core.parseTrainingStandard(p).diveProgression,fixture().diveProgression);assert.throws(()=>core.assertTrainingStandardBinding(original,'profile',p,p.programCode));assert.deepEqual(core.trainingCompletionGaps(p,{...complete(),verifiedOpenWaterBottomSeconds:4799}),['STANDARD_WATER_MINUTES_REQUIRED']);assert.deepEqual(core.trainingCompletionGaps(p,{...complete(),verifiedOpenWaterBottomSeconds:4800}),[]);});
+test('zero-total legacy source preserves its exact existing hash',()=>{assert.equal(core.trainingStandardHash(fixture()),'d80ae49135ea4e5bb24ea43a0cd3387cdeb0849d11ef1bbd7923c41cd1d40508');});

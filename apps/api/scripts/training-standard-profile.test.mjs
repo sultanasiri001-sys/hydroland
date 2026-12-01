@@ -36,7 +36,7 @@ function fixture(agencyCode = 'TEST_AGENCY') {
 }
 const now = () => new Date();
 const credential = (issuer = 'TEST_AGENCY') => ({issuer,title:'SYNTHETIC_INSTRUCTOR',verificationStatus:'VERIFIED',issuedAt:new Date('2020-01-01'),expiresAt:new Date('2099-01-01')});
-const complete = () => ({completedSessions:2,completedSkillCodes:['TEST_MASK','TEST_ASCENT'],verifiedFormCodes:['TEST_WAIVER'],verifiedOpenWaterDives:2,verifiedOpenWaterMinutes:20});
+const complete = () => ({completedSessions:2,completedSkillCodes:['TEST_MASK','TEST_ASCENT'],verifiedFormCodes:['TEST_WAIVER'],verifiedOpenWaterDives:2,verifiedOpenWaterBottomSeconds:1200});
 
 test('profile parsing normalizes the agency without hardcoding an agency list',()=>{
   const profile=fixture('test_new_agency');assert.equal(core.parseTrainingStandard(profile).agencyCode,'TEST_NEW_AGENCY');
@@ -74,8 +74,9 @@ test('age-specific supervision changes without changing the course agency',()=>{
 });
 test('unknown environment or under-age participant fails closed',()=>{assert.throws(()=>core.trainingSupervisionLimits(fixture(),9,'OPEN_WATER'));assert.throws(()=>core.trainingSupervisionLimits(fixture(),20,'POOL'));});
 test('overlapping age limits intersect conservatively',()=>{const p=fixture();p.requirements.supervision.push({environment:'OPEN_WATER',minimumAge:10,maximumAge:120,studentsPerInstructor:1,maximumDepthMetres:5});assert.deepEqual(core.trainingSupervisionLimits(p,12,'OPEN_WATER'),{studentsPerInstructor:1,maximumDepthMetres:5});});
-test('completion requires all programme-specific evidence',()=>{assert.deepEqual(core.trainingCompletionGaps(fixture(),complete()),[]);const gaps=core.trainingCompletionGaps(fixture(),{completedSessions:0,completedSkillCodes:[],verifiedFormCodes:[],verifiedOpenWaterDives:0,verifiedOpenWaterMinutes:0});assert.deepEqual(gaps,['STANDARD_SESSIONS_REQUIRED','STANDARD_DIVES_REQUIRED','STANDARD_SKILLS_REQUIRED','STANDARD_FORMS_REQUIRED']);});
-test('aggregate session minutes cannot replace the v2 qualification contract',()=>{const p=fixture();p.requirements.minimumOpenWaterMinutes=20;assert.throws(()=>core.parseTrainingStandard(p),{code:'INVALID_STANDARD'});});
+test('completion requires all programme-specific evidence',()=>{assert.deepEqual(core.trainingCompletionGaps(fixture(),complete()),[]);const gaps=core.trainingCompletionGaps(fixture(),{completedSessions:0,completedSkillCodes:[],verifiedFormCodes:[],verifiedOpenWaterDives:0,verifiedOpenWaterBottomSeconds:0});assert.deepEqual(gaps,['STANDARD_SESSIONS_REQUIRED','STANDARD_DIVES_REQUIRED','STANDARD_SKILLS_REQUIRED','STANDARD_FORMS_REQUIRED']);});
+test('additional total bottom time is source-bound without replacing v2 qualification',()=>{const p=fixture(), original=core.trainingStandardBinding('profile',p);p.requirements.minimumOpenWaterMinutes=80;assert.equal(core.parseTrainingStandard(p).requirements.minimumOpenWaterMinutes,80);assert.deepEqual(core.parseTrainingStandard(p).diveProgression,fixture().diveProgression);assert.throws(()=>core.assertTrainingStandardBinding(original,'profile',p,p.programCode));assert.deepEqual(core.trainingCompletionGaps(p,{...complete(),verifiedOpenWaterBottomSeconds:4799}),['STANDARD_WATER_MINUTES_REQUIRED']);assert.deepEqual(core.trainingCompletionGaps(p,{...complete(),verifiedOpenWaterBottomSeconds:4800}),[]);});
+test('zero-total legacy source preserves its exact existing hash',()=>{assert.equal(core.trainingStandardHash(fixture()),'d80ae49135ea4e5bb24ea43a0cd3387cdeb0849d11ef1bbd7923c41cd1d40508');});
 
 function database() {
   const p=fixture(), hash=core.trainingStandardHash(p), profile={id:'profile',category:'TRAINING_STANDARD_PROFILE',ruleKey:'PROFILE',state:'APPROVED',updatedAt:new Date('2026-01-01'),metadata:{schemaVersion:1,profile:p,contentHash:hash,createdByAccountId:'author',approval:{profileHash:hash,reviewedByAccountId:'reviewer',approvalReference:'SYNTHETIC_REVIEW',reviewedAt:'2025-01-01',validUntil:'2099-01-01'}}};
@@ -167,8 +168,7 @@ for(const [name,mutate]of[
   ['caller supplied policy hash',p=>p.diveProgression.profileHash='a'.repeat(64)],
   ['old schema',p=>p.diveProgression.schemaVersion=1],
   ['inconsistent dive count',p=>p.requirements.minimumOpenWaterDives=3],
-  ['unmapped prerequisite skill',p=>p.diveProgression.qualifyingDives[0].requiredSkillCodesBeforeDive=['UNKNOWN_SKILL']],
-  ['aggregate minimum as alternative',p=>p.requirements.minimumOpenWaterMinutes=20]
+  ['unmapped prerequisite skill',p=>p.diveProgression.qualifyingDives[0].requiredSkillCodesBeforeDive=['UNKNOWN_SKILL']]
 ])test(`source profile rejects ${name}`,()=>{const p=fixture();mutate(p);assert.throws(()=>core.parseTrainingStandard(p));});
 test('non-diving profiles do not receive implicit progression or altered policy shape',()=>{
   const p=fixture();delete p.diveProgression;p.requirements.minimumOpenWaterDives=0;
@@ -283,4 +283,45 @@ for(const [name,mutate]of[
 ])test(`document lifecycle compatibility refuses ${name}`,async()=>{
   const {tx,state}=evidenceDatabase();mutate(state);
   await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'),e=>e.code==='DIVE_EVIDENCE_INVALID');
+});
+
+// Synthetic additive total-bottom-time contract, never adopted agency standards.
+function bottomTimeDatabase(bottomSeconds=[599,1200,1500,1501], minimumMinutes=80) {
+  const {tx,state}=evidenceDatabase(), profile=state.profile.metadata.profile;
+  profile.requirements.minimumOpenWaterDives=4;
+  profile.requirements.minimumOpenWaterMinutes=minimumMinutes;
+  profile.diveProgression.qualifyingDives=[1,2,3,4].map(number=>({number,maximumDepthMetres:8,requiredSkillCodesBeforeDive:[]}));
+  profile.diveProgression.experienceLimits=[0,1,2,3,4].map(afterQualifyingDive=>({afterQualifyingDive,maximumDepthMetres:7}));
+  profile.diveProgression.dayLimits={maximumDives:6,depthLimits:[],afterConfinedWaterMaximumDives:6};
+  const origin=Date.parse('2026-01-12T05:00:00Z');
+  state.enrollment.record.sessions=bottomSeconds.map((_,i)=>{
+    const startsAt=new Date(origin+i*2*3600000),endsAt=new Date(startsAt.getTime()+110*60000),check=startsAt.toISOString();
+    return {id:'bottom-session-'+i,status:'COMPLETED',instructorAccountId:'instructor',startsAt,endsAt,evidence:{startedAt:check,endedAt:endsAt.toISOString(),startedByAccountId:'instructor',completedByAccountId:'instructor',instructorCheckInAt:check,studentCheckInAt:check,instructorCheckInByAccountId:'instructor',studentCheckInByAccountId:'instructor',instructorCheckInSource:'AUTHORIZED_OPERATOR',studentCheckInSource:'AUTHORIZED_OPERATOR',trainingStandardContext:{environment:'OPEN_WATER',plannedMaximumDepthMetres:8}}};
+  });
+  const lastEnd=state.enrollment.record.sessions.at(-1).endsAt;
+  state.documents.forEach(d=>{d.approvedAt=new Date(lastEnd.getTime()+1000);d.signedAt=new Date(lastEnd.getTime()+2000);});
+  state.documents[1].payload.openWaterDives=bottomSeconds.map((bottomSeconds,i)=>{
+    const startedAt=new Date(origin+i*2*3600000+60000),submergedSeconds=bottomSeconds+60;
+    return{id:'bottom-dive-'+i,sessionId:'bottom-session-'+i,environment:'OPEN_WATER',startedAt:startedAt.toISOString(),endedAt:new Date(startedAt.getTime()+submergedSeconds*1000).toISOString(),kind:i<4?'QUALIFYING':'EXPERIENCE',qualifyingNumber:i<4?i+1:null,maximumDepthMetres:i<4?8:7,submergedSeconds,depthThresholdMetres:3,secondsAtOrDeeperThanThreshold:Math.ceil(submergedSeconds*.8),breathedGasLitres:null,bottomSeconds};
+  });
+  repinSynthetic(state);return{tx,state};
+}
+const bottomGap = error => error.response?.gaps?.includes('STANDARD_WATER_MINUTES_REQUIRED');
+test('unequal qualified dives with exactly80 total bottom minutes pass without per-dive20 rule',async()=>{const{tx}=bottomTimeDatabase();await store.assertTrainingStandardCompletion(tx,'enrollment');});
+test('79:59 signed bottom time fails although submerged and attended time exceed80minutes',async()=>{const{tx}=bottomTimeDatabase([599,1200,1500,1500]);await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'),bottomGap);});
+test('experience bottom time cannot fill missing required qualifying bottom time',async()=>{const{tx}=bottomTimeDatabase([599,1200,1500,1500,1000]);await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'),bottomGap);});
+test('valid gas-qualified short dive does not manufacture bottom-time credit',async()=>{const{tx,state}=bottomTimeDatabase();const d=state.documents[1].payload.openWaterDives[0];Object.assign(d,{bottomSeconds:20,submergedSeconds:30,secondsAtOrDeeperThanThreshold:20,breathedGasLitres:900,endedAt:new Date(Date.parse(d.startedAt)+30000).toISOString()});await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'),bottomGap);});
+test('positive total requires explicit signed bottom seconds, never submerged fallback',async()=>{const{tx,state}=bottomTimeDatabase();delete state.documents[1].payload.openWaterDives[0].bottomSeconds;await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'),e=>e.code==='DIVE_EVIDENCE_INVALID');});
+for(const[name,value]of[['negative',-1],['fractional',1.5],['not numeric','600'],['beyond submerged',100000],['nonfinite',Infinity]])test(`malformed optional bottom evidence rejected even with zero additional total: ${name}`,async()=>{const{tx,state}=evidenceDatabase();state.documents[1].payload.openWaterDives[0].bottomSeconds=value;await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'));});
+test('zero-total legacy logs omit bottom seconds and still pass unchanged',async()=>{const{tx,state}=evidenceDatabase();assert.equal(Object.hasOwn(state.documents[1].payload.openWaterDives[0],'bottomSeconds'),false);await store.assertTrainingStandardCompletion(tx,'enrollment');});
+test('positive total rejects an old approval hash rather than silently upgrading it',async()=>{const{tx,state}=evidenceDatabase();state.profile.metadata.profile.requirements.minimumOpenWaterMinutes=80;await assert.rejects(store.assertTrainingStandardCompletion(tx,'enrollment'));assert.equal(state.writeCount,0);});
+
+test('certificate evidence digest changes when signed bottom measurement or reviewed total changes',async()=>{
+  const {certificateEvidenceDigest}=await import('../src/governance/training-certificate-presentation.ts');
+  const {state}=bottomTimeDatabase();const source={profile:state.profile.metadata.profile,contentHash:state.profile.metadata.contentHash};
+  const evidence={source,documents:state.documents};const original=certificateEvidenceDigest(evidence);
+  const changed=clone(evidence);changed.documents[1].payload.openWaterDives[0].bottomSeconds++;
+  assert.notEqual(certificateEvidenceDigest(changed),original);
+  const newSource=clone(evidence);newSource.source.profile.requirements.minimumOpenWaterMinutes++;
+  assert.notEqual(certificateEvidenceDigest(newSource),original);
 });

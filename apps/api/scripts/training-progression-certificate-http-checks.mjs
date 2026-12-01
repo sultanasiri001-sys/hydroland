@@ -44,7 +44,7 @@ export async function checkProgressionCertificateHttp(db,{base,fixture,instructo
  assert.equal((await request(owner,preflight)).status,403);
  await db.organizationMember.update({where:{id:member.id},data:{status:member.status}});
  console.log('A14 adoption preflight HTTP/PostgreSQL: current prerequisites, unbound historical and fresh courses, revoked source/member, cross-center denial, privacy and unchanged history/audit passed. Preview never authorizes an operation.');
- Object.assign(profile.requirements,{minimumCompletedSessions:2,minimumOpenWaterDives:2,minimumOpenWaterMinutes:0,requiredFormCodes:['TRAINING-DIVE-LOG'],
+ Object.assign(profile.requirements,{minimumCompletedSessions:2,minimumOpenWaterDives:2,minimumOpenWaterMinutes:31,requiredFormCodes:['TRAINING-DIVE-LOG'],
   supervision:[...profile.requirements.supervision,{environment:'OPEN_WATER',minimumAge:0,maximumAge:120,studentsPerInstructor:1,maximumDepthMetres:20}]});
  profile.diveProgression={schemaVersion:2,timeZone:'Asia/Riyadh',
   qualification:{minimumDepthMetres:3,minimumPercentAtDepth:60,depthFractionComparison:'MORE_THAN',alternatives:[{metric:'SUBMERGED_SECONDS',minimum:960},{metric:'BREATHED_GAS_LITRES',minimum:1250}]},
@@ -66,7 +66,7 @@ export async function checkProgressionCertificateHttp(db,{base,fixture,instructo
   const data={instructorAccountId:instructor.id,status:'COMPLETED',startsAt:begin,endsAt:finish,evidence};
   const session=i?await db.trainingSession.create({data:{...data,trainingRecordId:record.id}}):await db.trainingSession.update({where:{id:existing.id},data});
   if(i)ids.push(session.id);
-  dives.push({id:randomUUID(),sessionId:session.id,environment:'OPEN_WATER',startedAt:diveStart.toISOString(),endedAt:diveEnd.toISOString(),kind:'QUALIFYING',qualifyingNumber:i+1,maximumDepthMetres:i?11:7,submergedSeconds:960,depthThresholdMetres:3,secondsAtOrDeeperThanThreshold:720,breathedGasLitres:null});
+  dives.push({id:randomUUID(),sessionId:session.id,environment:'OPEN_WATER',startedAt:diveStart.toISOString(),endedAt:diveEnd.toISOString(),kind:'QUALIFYING',qualifyingNumber:i+1,maximumDepthMetres:i?11:7,submergedSeconds:960,depthThresholdMetres:3,secondsAtOrDeeperThanThreshold:720,breathedGasLitres:null,bottomSeconds:i?960:900});
  }
  let createdTemplate=null,document=null;
  try{
@@ -123,6 +123,13 @@ export async function checkProgressionCertificateHttp(db,{base,fixture,instructo
   await db.trainingRecord.update({where:{id:record.id},data:{status:'COMPLETED',completedAt:new Date(),progressPercent:100}});
   console.log('A14 planning/START HTTP/PostgreSQL: depth rejection has no writes; valid partial-history reservation and idempotent replay; actual START refuses planned-only predecessor with no writes. Synthetic isolated endpoints only.');
   const recommend='/training/professional/me/records/'+record.id+'/certificate-recommendation';
+  // Additional total is independent of successful individual qualification.
+  dives[0].bottomSeconds=899;await save();
+  const bottomRecommendationDenied=await request(instructor,recommend,'POST');
+  assert.equal(bottomRecommendationDenied.status,409);assert.equal(bottomRecommendationDenied.body.code,'TRAINING_STANDARD_EVIDENCE_REQUIRED');
+  assert.ok(bottomRecommendationDenied.body.gaps.includes('STANDARD_WATER_MINUTES_REQUIRED'));
+  assert.equal(await db.trainingCertificate.count({where:{trainingRecordId:record.id}}),0,'one second short creates no recommendation');
+  dives[0].bottomSeconds=900;
   dives[0].maximumDepthMetres=8;await save();
   const depthDenied=await request(instructor,recommend,'POST');
   assert.equal(depthDenied.status,409);assert.equal(depthDenied.body.code,'TRAINING_DIVE_PROGRESSION_REQUIRED');
@@ -138,9 +145,17 @@ export async function checkProgressionCertificateHttp(db,{base,fixture,instructo
   assert.ok(durationDenied.body.violations.some(row=>row.code==='DIVE_QUALIFICATION_ALTERNATIVE_REQUIRED'));
   assert.equal((await db.trainingCertificate.findUniqueOrThrow({where:{id:recommended.id}})).status,'RECOMMENDED','failed qualification does not issue a certificate');
   // The real v2 source-configured gas alternative may qualify below the time floor.
-  dives[0].breathedGasLitres=1250;await save();
+  dives[0].breathedGasLitres=1250;dives[0].bottomSeconds=899;await save();
+  const beforeBottomApproval=await db.trainingCertificate.findUniqueOrThrow({where:{id:recommended.id}});
+  const beforeBottomAudit=await db.auditEvent.count({where:{resourceId:recommended.id}});
+  const bottomApprovalDenied=await request(reviewer,decide,'POST',approval);
+  assert.equal(bottomApprovalDenied.status,409);assert.equal(bottomApprovalDenied.body.code,'TRAINING_STANDARD_EVIDENCE_REQUIRED');
+  assert.ok(bottomApprovalDenied.body.gaps.includes('STANDARD_WATER_MINUTES_REQUIRED'));
+  assert.deepEqual(await db.trainingCertificate.findUniqueOrThrow({where:{id:recommended.id}}),beforeBottomApproval);
+  assert.equal(await db.auditEvent.count({where:{resourceId:recommended.id}}),beforeBottomAudit,'insufficient bottom time cannot issue or audit an approval');
+  dives[0].bottomSeconds=900;await save();
   assert.equal(ok(await request(reviewer,decide,'POST',approval)).status,'APPROVED');
-  console.log('A14 EXISTING v2 progression HTTP/PostgreSQL: per-dive depth blocks recommendation, failed qualification blocks issuance, explicit gas alternative permits independent approval. Synthetic isolated endpoint fixtures only.');
+  console.log('A14 EXISTING v2 progression HTTP/PostgreSQL: per-dive depth blocks recommendation, failed qualification blocks issuance, explicit gas alternative retains the additional signed bottom total; one second short blocks recommendation/approval without certificate or audit writes. Synthetic isolated endpoint fixtures only.');
  }finally{
   if(document)await db.managedDocument.delete({where:{id:document.id}});
   if(createdTemplate)await db.documentTemplate.delete({where:{id:createdTemplate}});
