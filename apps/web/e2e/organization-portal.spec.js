@@ -3,7 +3,9 @@ import {openWorkspaceSwitcher} from './portal-test-helpers.js';
 
 const json=(route,body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
 
-async function install(page,{role='OWNER',displayName='شركة الاختبار',admin=false}={}){
+async function install(page,{role='OWNER',displayName='شركة الاختبار',admin=false,now='2026-11-30T08:00:00.000Z'}={}){
+ // Keep dated trip fixtures deterministic while leaving browser timers running.
+ await page.clock.setFixedTime(new Date(now));
  const state={membership:{id:'org-member-1',organizationId:'org-1',role,status:'ACTIVE',organization:{id:'org-1',displayName,kind:'COMPANY',legalName:null,registrationNumber:null,regionCode:'ASIR',status:'ACTIVE'}},members:[{id:'org-member-1',role:'OWNER',status:'ACTIVE',account:{email:'owner@example.invalid',person:{firstName:'سلطان',lastName:'المالك'}}}],writes:[],memberInvites:[],pendingMembers:null,membersRoute:null,requestCases:[{id:'case-1',type:'QUESTION',status:'OPEN',priority:'NORMAL',subject:'متابعة حجز الشركة',description:'نحتاج تحديث حالة الطلب',createdAt:'2026-10-05T08:00:00.000Z',updatedAt:'2026-10-05T08:00:00.000Z',interactions:[{id:'reply-1',actorType:'CUSTOMER',channel:'WEB',message:'تم إرسال الطلب',createdAt:'2026-10-05T08:00:00.000Z'}]}],requestWrites:[],replyWrites:[],pendingRequests:null,requestsRoute:null,bookings:[],bookingWrites:[],participantWrites:[],cancellations:[],incidents:[],incidentWrites:[]};
  const profile={id:'organization-user-1',email:'owner@example.invalid',status:'ACTIVE',roleAssignments:[{id:'fixture-role',role:admin?'ADMIN':'ORGANIZATION',status:'ACTIVE'}],person:{firstName:'سلطان',lastName:'المالك'}};
  await page.route('**/api/v1/**',route=>json(route,[]));
@@ -174,6 +176,20 @@ test('organization viewer reads existing bookings without booking, roster or can
  await expect(panel.locator('[data-org-participant] [name="fullName"]')).toBeDisabled();
  await expect(panel.locator('[data-org-participant] button')).toHaveCount(0);await expect(panel.locator('[data-org-booking-cancel]')).toHaveCount(0);
  expect(state.bookingWrites).toHaveLength(0);expect(state.participantWrites).toHaveLength(0);expect(state.cancellations).toHaveLength(0);
+});
+
+test('a trip at its start time cannot be booked or have its participant roster edited',async({page})=>{
+ const state=await install(page,{role:'OPERATOR',now:'2026-12-01T08:00:00.000Z'});
+ state.bookings.push({id:'booking-1',tripId:'trip-1',status:'PENDING',seats:1,updatedAt:'2026-10-05T09:00:00.000Z',trip:{title:'رحلة الساحل',startsAt:'2026-12-01T08:00:00.000Z'},participants:[{id:'participant-0',fullName:'سارة الغامدي',eligibilityStatus:'PENDING'}]});
+ await page.locator('[data-org-id="org-1"] [data-org-bookings-open]').click();
+ const panel=page.locator('[data-org-bookings]');
+ await expect(panel.locator('[data-org-booking-id="booking-1"]')).toBeVisible();
+ await expect(panel.locator('[data-org-booking-form]')).toBeHidden();
+ await expect(panel.locator('[data-org-trip]')).toBeDisabled();
+ await expect(panel.locator('[data-org-trip] option[value="trip-1"]')).toHaveCount(0);
+ await expect(panel.locator('[data-org-participant] [name="fullName"]')).toBeDisabled();
+ await expect(panel.locator('[data-org-participant] button')).toHaveCount(0);
+ expect(state.bookingWrites).toHaveLength(0);expect(state.participantWrites).toHaveLength(0);
 });
 
 test('organization booking request distinguishes an unconfigured price from a free trip',async({page})=>{
