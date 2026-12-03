@@ -51,6 +51,7 @@
   "تم فتح الرحلات المتاحة": "Available trips opened",
   "رحلات الغوص": "Diving trips",
   "التدريب": "Training",
+  "أكاديمية التدريب": "Training Academy",
   "تم فتح مسارات التدريب": "Training paths opened",
   "المعدات": "Equipment",
   "المجتمع": "Community",

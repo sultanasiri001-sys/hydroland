@@ -37,6 +37,20 @@ const screenshot=async(page,testInfo,name)=>{
   if(detail)await assertDetailBounds();
 };
 
+test('public academy accessible name follows the selected language and restores Arabic',async({page})=>{
+  const writes=await installApi(page);
+  await enter(page,'/#training');
+  const academy=page.locator('#training');
+  await expect(academy).toHaveAttribute('aria-label','أكاديمية التدريب');
+  await page.locator('#language').click();
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
+  await expect(academy).toHaveAttribute('aria-label','Training Academy');
+  await page.locator('#language').click();
+  await expect(page.locator('html')).toHaveAttribute('lang','ar');
+  await expect(academy).toHaveAttribute('aria-label','أكاديمية التدريب');
+  expect(writes).toEqual([]);
+});
+
 for(const viewport of [{name:'desktop',width:1536,height:864},{name:'tablet',width:768,height:1024},{name:'mobile',width:390,height:844}]){
   test(`public discovery, detail navigation and cart work on ${viewport.name}`,async({page},testInfo)=>{
     test.setTimeout(60_000);await page.setViewportSize({width:viewport.width,height:viewport.height});const writes=await installApi(page);await enter(page);
