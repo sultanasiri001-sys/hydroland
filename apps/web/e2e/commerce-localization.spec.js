@@ -236,6 +236,7 @@ for (const language of ['ar', 'en']) {
 
   test(`${language}: readiness descriptions are bilingual and never become a payment operation`, async ({ page }) => {
     const state = await setup(page, language, 'admin', path => path.startsWith('/health/integrations/') ? { body: { integration: path.endsWith('payment') ? 'PAYMENT_PSP' : 'BANKING_SETTLEMENT', status: 'SANDBOX', productionReady: false, sandboxReady: true, provider: 'MOYASAR', checks: { lifecycleOperational: true, providerConfigured: true, credentialsConfigured: true, webhookConfigured: true, publicWebOriginConfigured: true } } } : null);
+    await page.waitForFunction(() => typeof window.HydrolandPaymentReadiness?.reload === 'function');
     await page.evaluate(() => window.HydrolandPaymentReadiness.reload());
     const panel = page.locator('[data-payment-readiness]'), card = panel.locator('[data-readiness-kind=payment]');
     // Readiness is also verified below its admin controller, independent of the shell tab.

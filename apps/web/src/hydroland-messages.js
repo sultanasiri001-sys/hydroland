@@ -72,7 +72,7 @@
 
   const auth=()=>window.HydrolandAuth;
   const toast=message=>{const t=document.getElementById('toast');if(!t)return;uiLocale.setMessage(t, message);t.classList.add('visible');setTimeout(()=>t.classList.remove('visible'),2200)};
-  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,sending:false,audioAllowed:false,audioPolicyRevision:0};
+  const state={conversations:[],current:null,selectedId:null,dialog:null,navigation:0,session:0,historyLoading:false,historyExpanded:false,sending:false,audioAllowed:false,audioPolicyRevision:0};
   const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw new Error(body?.message||`HTTP_${response.status}`);return body};
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const me=()=>window.HydrolandProfileData?.profile?.id||null;
@@ -101,7 +101,7 @@
   };
   const status=text=>{const el=ensureDialog().querySelector('[data-message-status]');if(el)uiLocale.setMessage(el, text||'')};
   const renderList=()=>{const host=ensureDialog().querySelector('[data-conversation-items]');uiLocale.setHTML(host, '');if(!state.conversations.length){uiLocale.setHTML(host, uiLocale.html`<p class="hl-message-empty">لا توجد محادثات بعد.</p>`);return}state.conversations.forEach(c=>{const b=document.createElement('button');b.type='button';b.className='hl-conversation-item'+(state.current?.id===c.id?' active':'');b.dataset.conversationId=c.id;uiLocale.setHTML(b, uiLocale.html`<strong>${uiLocale.messageHTML(conversationName(c))}</strong><small>${uiLocale.messageHTML(latestText(c))}</small>`);b.addEventListener('click',()=>openConversation(c.id));host.appendChild(b)})};
-  const resetConversation=(clearDraft=true)=>{if(clearDraft)clearVoice();else if(voice.capture)voice.capture.revision=state.navigation+1;revokePlayback();state.navigation++;state.current=null;state.selectedId=null;state.historyLoading=false;state.sending=false;if(!state.dialog)return;uiLocale.setText(state.dialog.querySelector('[data-message-title]'), ...['اختر محادثة']);state.dialog.querySelector('[data-message-participants]').textContent='';uiLocale.setHTML(state.dialog.querySelector('[data-message-stream]'), uiLocale.html`<p class="hl-message-empty">اختر محادثة لعرض الرسائل.</p>`);if(clearDraft)state.dialog.querySelector('[data-message-form]').reset();status('')};
+  const resetConversation=(clearDraft=true)=>{if(clearDraft)clearVoice();else if(voice.capture)voice.capture.revision=state.navigation+1;revokePlayback();state.navigation++;state.current=null;state.selectedId=null;state.historyLoading=false;state.historyExpanded=false;state.sending=false;if(!state.dialog)return;uiLocale.setText(state.dialog.querySelector('[data-message-title]'), ...['اختر محادثة']);state.dialog.querySelector('[data-message-participants]').textContent='';uiLocale.setHTML(state.dialog.querySelector('[data-message-stream]'), uiLocale.html`<p class="hl-message-empty">اختر محادثة لعرض الرسائل.</p>`);if(clearDraft)state.dialog.querySelector('[data-message-form]').reset();status('')};
   const active=revision=>revision===state.navigation&&state.dialog?.open&&auth()?.isAuthenticated?.();
   // Anchor the visible message, not a guessed scroll-height delta. Rebuilding the
   // stream may clamp scrollTop, remove the history button or change row heights.
@@ -155,7 +155,7 @@
       if(!active(revision)||state.current!==conversation)return;
       const seen=new Set(conversation.messages.map(message=>message.id));
       conversation.messages=[...page.messages.filter(message=>!seen.has(message.id)),...conversation.messages];
-      conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;
+      conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;state.historyExpanded=true;
       renderConversation(conversation,true);status('');
     }catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر تحميل الرسائل الأقدم؛ حاول مجددًا')))}
     finally{if(active(revision)){state.historyLoading=false;const current=state.dialog.querySelector('[data-load-older-messages]');if(current)current.disabled=false}}
@@ -167,7 +167,15 @@
       if(conversation&&!state.historyLoading){
         const fresh=await request('/messages/conversations/'+encodeURIComponent(conversation.id));
         // A refresh started before pagination must not replace its newer history or cursor.
-        if(active(revision)&&state.current===conversation&&!state.historyLoading&&conversation.messages===messages){state.current=fresh;renderConversation(fresh,true)}
+        if(active(revision)&&state.current===conversation&&!state.historyLoading&&conversation.messages===messages){
+          if(state.historyExpanded){
+            // Indicator snapshots contain only the latest page; retain loaded history and its cursor.
+            const latestIds=new Set(fresh.messages.map(message=>message.id));
+            fresh.messages=[...messages.filter(message=>!latestIds.has(message.id)),...fresh.messages];
+            fresh.hasMore=conversation.hasMore;fresh.olderCursor=conversation.olderCursor;
+          }
+          state.current=fresh;renderConversation(fresh,true);
+        }
       }
     }return state.conversations}catch{return state.conversations}};
   const open=async()=>{if(!auth()?.isAuthenticated?.()){forceLogin();return}const dialog=ensureDialog();dialog.showModal();applyAudioPolicy(false);const revision=state.navigation;status(uiLocale.message('جارٍ تحميل المحادثات...'));await Promise.all([load(),refreshAudioPolicy()]);if(active(revision))status('')};
