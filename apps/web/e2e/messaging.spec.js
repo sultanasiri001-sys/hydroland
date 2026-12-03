@@ -159,6 +159,37 @@ for(const resolution of ['during','after'])test(`an indicator refresh resolving 
   expect(await dialog.locator('[data-message-id]').evaluateAll(elements=>new Set(elements.map(element=>element.dataset.messageId)).size)).toBe(401);
 });
 
+test('a fresh indicator request preserves expanded history and its older cursor',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);await select('history-a');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  control.messages.push({...control.messages.at(-1),id:'history-a-402',body:'New after expanded history'});
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(401);
+  await expect(dialog.locator('[data-message-id="history-a-402"]')).toContainText('New after expanded history');
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(402);
+  await expect(dialog.locator('[data-load-older-messages]')).toHaveCount(0);
+  expect(await dialog.locator('[data-message-id]').evaluateAll(elements=>new Set(elements.map(element=>element.dataset.messageId)).size)).toBe(402);
+  expect(control.historyRequests).toEqual([{id:'history-a',cursor:'history-a-202'},{id:'history-a',cursor:'history-a-2'}]);
+});
+
+test('indicator refresh still replaces the latest page when older history was not loaded',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);await select('history-a');
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await page.waitForFunction(()=>window.__historyPending===0);
+  control.messages.pop();
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await expect(dialog.locator('[data-message-id="history-a-401"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await expect(dialog.locator('[data-message-id="history-a-201"]')).toHaveCount(1);
+});
+
 test('older-history and initial conversation replies cannot replace newer navigation',async({page})=>{
   const {control,dialog,select}=await historyFixture(page);await select('history-a');
   control.historyGate=deferred();await dialog.locator('[data-load-older-messages]').click();await expect.poll(()=>control.historyRequests.length).toBe(1);
