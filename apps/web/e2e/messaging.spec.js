@@ -370,6 +370,31 @@ test('conversation removal clears the open thread and its sidebar preview',async
   await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
 });
 
+for(const denial of [403,404])for(const navigation of ['another thread','closed dialog'])test('a delayed thread denial removes its preview after navigation ('+navigation+', '+denial+')',async({page})=>{
+  const {dialog,select}=await historyFixture(page);
+  await select('history-a');await page.waitForFunction(()=>window.__historyPending===0);
+  const gate=deferred();let started=false;
+  await page.route(/\/api\/v1\/messages\/conversations\/history-a\/messages\?before=/,async route=>{
+    started=true;await gate.promise;return json(route,{message:'Conversation access unavailable'},denial);
+  });
+  await dialog.locator('[data-load-older-messages]').click();await expect.poll(()=>started).toBe(true);
+  if(navigation==='another thread'){
+    await select('history-b');await expect(dialog.locator('[data-message-id="history-b-900"]')).toBeVisible();
+    await page.waitForFunction(()=>window.__historyPending===1);
+    await dialog.locator('textarea[name=body]').fill('Authorized thread B draft');
+  }else await dialog.locator('[data-messages-close]').click();
+  gate.resolve();await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-conversation-items]')).not.toContainText('History message 401');
+  await expect(dialog.locator('[data-conversation-id="history-b"]')).toHaveCount(1);
+  if(navigation==='another thread'){
+    await expect(dialog.locator('[data-message-id="history-b-900"]')).toBeVisible();
+    await expect(dialog.locator('textarea[name=body]')).toHaveValue('Authorized thread B draft');
+  }else{
+    await expect(dialog).not.toBeVisible();await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  }
+});
+
 
 test('list authorization denial clears cached conversation history while a transient failure retains it',async({page})=>{
   const {dialog,select,control}=await historyFixture(page);
@@ -613,18 +638,30 @@ test('expanded history revalidates withdrawn text and private audio outside the 
 });
 
 test('an observed withdrawal wins over an older latest-page reply and a later transient history failure',async({page})=>{
-  const {control,dialog,select}=await historyFixture(page);await select('history-a');
+  const {control,dialog,select}=await historyFixture(page);
+  Object.assign(control.messages[320],{kind:'VOICE',body:null,privateAudio:true,mediaUrl:null,durationSec:1});
+  await select('history-a');
   await page.waitForFunction(()=>window.__historyPending===0);
   await dialog.locator('[data-load-older-messages]').click();await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
+  const audio=dialog.locator('[data-message-id="history-a-321"] audio');
+  await dialog.locator('[data-message-id="history-a-321"]').getByRole('button',{name:'تحميل الصوت الخاص'}).click();
+  await expect(audio).toHaveAttribute('src',/^blob:/);
+  await page.evaluate(()=>{window.retainedWithdrawnAudio=document.querySelector('[data-message-id="history-a-321"] audio')});
+  const gate=deferred();
   control.onHistoryRequest=({through})=>{
-    if(through)Object.assign(control.messages[319],{withdrawnAt:'2026-12-04T00:00:00Z',body:null,privateAudio:false,mediaUrl:null});
-    else control.historyError=503;
+    if(through)for(const index of [319,320])Object.assign(control.messages[index],{withdrawnAt:'2026-12-04T00:00:00Z',body:null,privateAudio:false,mediaUrl:null,kind:'TEXT'});
+    else{control.historyError=503;control.historyGate=gate}
   };
-  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  await page.evaluate(()=>{window.refreshWithWithdrawal=window.HydrolandMessages.refreshIndicators()});
+  await expect.poll(()=>control.historyRequests.length).toBe(3);
   const target=dialog.locator('[data-message-id="history-a-320"]');
+  // The second page is still pending: known withdrawn content must already be gone.
   await expect(target).toContainText('رسالة محذوفة');await expect(target).not.toContainText('History message 320');
+  await expect(audio).toHaveCount(0);
+  expect(await page.evaluate(()=>({paused:window.retainedWithdrawnAudio.paused,src:window.retainedWithdrawnAudio.getAttribute('src')}))).toEqual({paused:true,src:null});
   await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
-  control.historyError=false;control.onHistoryRequest=null;
+  gate.resolve();await page.evaluate(()=>window.refreshWithWithdrawal);
+  control.historyError=false;control.historyGate=null;control.onHistoryRequest=null;
   await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
   await expect(target).toContainText('رسالة محذوفة');await expect(dialog.locator('[data-message-id]')).toHaveCount(400);
 });
@@ -638,6 +675,23 @@ for(const removed of [2,401])test('a purged loaded-history anchor discards the u
   await expect(dialog.locator('[data-message-id="history-a-'+removed+'"]').first()).toHaveCount(0);
   await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
   await expect(dialog.locator('[data-message-status]')).toContainText('تغير سجل الرسائل');
+});
+
+for(const expanded of [false,true])test('loading older messages with a purged cursor clears the old range before recovery (expanded='+expanded+')',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);await select('history-a');
+  await page.waitForFunction(()=>window.__historyPending===0);
+  if(expanded){await dialog.locator('[data-load-older-messages]').click();await expect(dialog.locator('[data-message-id]')).toHaveCount(400)}
+  const cursor=expanded?'history-a-2':'history-a-202';
+  control.messages.splice(control.messages.findIndex(message=>message.id===cursor),1);
+  await dialog.locator('textarea[name=body]').fill('Same conversation recovery draft');
+  const gate=deferred();control.conversationGate=gate;
+  await dialog.locator('[data-load-older-messages]').click();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  control.conversationGate=null;gate.resolve();
+  await expect(dialog.locator('[data-message-id]')).toHaveCount(200);
+  await expect(dialog.locator('[data-message-id="'+cursor+'"]').first()).toHaveCount(0);
+  await expect(dialog.locator('[data-message-status]')).toContainText('تغير سجل الرسائل');
+  await expect(dialog.locator('textarea[name=body]')).toHaveValue('Same conversation recovery draft');
 });
 
 for(const event of ['role-changed','portal-role-revoked','portal-cleared','profile-data-ready'])test('authority change clears drafts and fences an in-flight history revalidation ('+event+')',async({page})=>{

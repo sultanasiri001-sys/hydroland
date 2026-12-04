@@ -88,11 +88,10 @@
   function redactKnownWithdrawals(){
     let changed=false;
     if(state.current){
-      const redacted=state.current.messages.map(message=>{
-        if(!withdrawnMessages.has(message.id)||message.withdrawnAt&&!message.body&&!message.mediaUrl&&!message.privateAudio)return message;
-        changed=true;return redactMessage(message);
+      state.current.messages.forEach((message,index)=>{
+        if(!withdrawnMessages.has(message.id)||message.withdrawnAt&&!message.body&&!message.mediaUrl&&!message.privateAudio)return;
+        changed=true;state.current.messages[index]=redactMessage(message);
       });
-      if(changed)state.current.messages=redacted;
     }
     state.conversations=state.conversations.map(item=>({...item,latestMessage:redactMessage(item.latestMessage)}));
     if(changed&&state.dialog?.open)renderConversation(state.current,true);
@@ -165,7 +164,8 @@
     uiLocale.setMessage(dialog.querySelector('[data-message-title]'),conversationName(conversation));dialog.querySelector('[data-message-participants]').textContent=(conversation.participants||[]).map(participantName).join(' · ');uiLocale.setHTML(stream, '');
     if(conversation.hasMore&&conversation.olderCursor){const button=document.createElement('button');button.type='button';button.dataset.loadOlderMessages='';uiLocale.setText(button, ...['تحميل الرسائل الأقدم']);button.disabled=state.historyLoading;button.addEventListener('click',loadOlder);stream.appendChild(button)}
     rememberWithdrawals(conversation.messages);
-    const messages=conversation.messages=(conversation.messages||[]).map(redactMessage);
+    const messages=conversation.messages||[];
+    messages.forEach((message,index)=>{messages[index]=redactMessage(message)});
     if(!messages.length){uiLocale.setHTML(stream, uiLocale.html`<p class="hl-message-empty">لا توجد رسائل بعد.</p>`);return}
     messages.forEach(message=>{const article=document.createElement('article');article.dataset.messageId=message.id;article.className='hl-message'+(message.senderAccountId===me()?' mine':'');const sender=participantName({firstName:message.senderFirstName,lastName:message.senderLastName,email:message.senderEmail});const time=new Date(message.createdAt).toLocaleString('ar-SA');if(message.withdrawnAt){uiLocale.setMessage(article,uiLocale.message('رسالة محذوفة'))}else if(message.kind==='VOICE'){uiLocale.setHTML(article, uiLocale.html`<small>${esc(sender)} · ${esc(time)}</small><audio controls preload="none" ${message.privateAudio?'':`src="${esc(message.mediaUrl)}"`}></audio><small>${Number(message.durationSec)||0} ثانية</small>`);if(message.privateAudio)addPrivateAudio(article,conversation.id,message.id)}else{uiLocale.setHTML(article, uiLocale.html`<small>${esc(sender)} · ${esc(time)}</small><p>${esc(message.body)}</p>`)}if(conversation.participants?.length===2)addMessageActions(article,conversation.id,message);
       stream.appendChild(article)});
@@ -208,23 +208,26 @@
     host.appendChild(button);
     restoreMessageAnchor(stream,anchor,oldTop,oldHeight);
   }
-  function invalidateDeniedThread(error,conversationId,revision){
-      if(active(revision)&&state.selectedId===conversationId&&[401,403,404].includes(error.status)){
+  function invalidateDeniedThread(error,conversationId,session){
+      if(session===state.session&&auth()?.isAuthenticated?.()&&[401,403,404].includes(error.status)){
         // A list started before the thread denial is no longer authoritative.
         state.listRevision++;
-        resetConversation();
+        // Navigation can change while the denied request is in flight. Remove
+        // its preview without resetting a different, still-authorized thread.
+        if(error.status===401||state.selectedId===conversationId)resetConversation();
         state.conversations=error.status===401?[]:state.conversations.filter(item=>item.id!==conversationId);
-        renderList();
+        if(state.dialog)renderList();
         updateMessageIndicators(countUnreadConversations(state.conversations));
       }
   }
   async function requestThread(path,conversationId,revision,options={}){
+    const session=state.session;
     try{
       const result=await request(path,options);
-      if(active(revision)&&state.selectedId===conversationId)rememberWithdrawals(result?.messages);
+      if(active(revision)&&state.selectedId===conversationId){rememberWithdrawals(result?.messages);redactKnownWithdrawals()}
       return result;
     }catch(error){
-      invalidateDeniedThread(error,conversationId,revision);
+      invalidateDeniedThread(error,conversationId,session);
       throw error;
     }
   }
@@ -259,6 +262,12 @@
     }
     throw new Error('HISTORY_CHANGED');
   }
+  async function reloadChangedHistory(conversation){
+    // The old range is cleared synchronously before the latest page is fetched.
+    const pending=openConversation(conversation.id),nextRevision=state.navigation;
+    await pending;
+    if(active(nextRevision)&&state.current?.id===conversation.id)status(uiLocale.message('تغير سجل الرسائل؛ عُرضت أحدث الرسائل.'));
+  }
   async function loadOlder(){
     const conversation=state.current,revision=state.navigation;
     if(!conversation?.hasMore||!conversation.olderCursor||state.historyLoading||!active(revision))return;
@@ -271,7 +280,12 @@
       conversation.hasMore=page.hasMore;conversation.olderCursor=page.olderCursor;
       conversation.historyExpanded=true;
       renderConversation(conversation,true);status('');
-    }catch(error){if(active(revision))status((error.message || uiLocale.message('تعذر تحميل الرسائل الأقدم؛ حاول مجددًا')))}
+    }catch(error){
+      if(active(revision)&&state.current===conversation){
+        if(error.status===400)await reloadChangedHistory(conversation);
+        else status((error.message || uiLocale.message('تعذر تحميل الرسائل الأقدم؛ حاول مجددًا')));
+      }
+    }
     finally{redactKnownWithdrawals();if(active(revision)){state.historyLoading=false;const current=state.dialog.querySelector('[data-load-older-messages]');if(current)current.disabled=false}}
   }
   // A list-level authorization denial invalidates all cached conversation data.
@@ -317,9 +331,7 @@
             catch(error){
               if(error.message==='HISTORY_CHANGED'&&isCurrent()){
                 // A purged anchor cannot justify retaining its old cached body.
-                const pending=openConversation(conversation.id),nextRevision=state.navigation;
-                await pending;
-                if(active(nextRevision))status(uiLocale.message('تغير سجل الرسائل؛ عُرضت أحدث الرسائل.'));
+                await reloadChangedHistory(conversation);
                 return state.conversations;
               }
               throw error;
@@ -366,7 +378,10 @@
   function applyAudioPolicy(allowed){state.audioAllowed=allowed===true;if(!state.audioAllowed)clearVoice();if(state.dialog){state.dialog.querySelector('[data-audio-controls]').disabled=!state.audioAllowed;uiLocale.setText(state.dialog.querySelector('[data-audio-policy]'),state.audioAllowed?'التسجيل والرفع متاحان وفق سياسة الصوت الخاص المعتمدة.':'يلزم اعتماد سياسة الصوت الخاص وتفعيلها قبل التسجيل أو الرفع.')}}
   async function refreshAudioPolicy(){const revision=++state.audioPolicyRevision,session=state.session;try{const policy=await request('/community/audio-policy',{cache:'no-store'});if(revision!==state.audioPolicyRevision||session!==state.session)return false;applyAudioPolicy(policy?.active===true);return state.audioAllowed}catch{if(revision===state.audioPolicyRevision&&session===state.session)applyAudioPolicy(false);return false}}
 
-  function revokePlayback(){for(const url of playbackUrls)URL.revokeObjectURL(url);playbackUrls.clear()}
+  function revokePlayback(){
+    for(const audio of state.dialog?.querySelectorAll('[data-message-stream] audio')||[]){audio.pause();audio.removeAttribute('src');audio.load()}
+    for(const url of playbackUrls)URL.revokeObjectURL(url);playbackUrls.clear();
+  }
   function clearVoice(){
     voice.generation++;
     const capture=voice.capture;voice.capture=null;if(capture){clearTimeout(capture.timer);capture.node.onaudioprocess=null;capture.node.disconnect();capture.source.disconnect();capture.stream.getTracks().forEach(track=>track.stop());void capture.context.close()}
@@ -404,7 +419,7 @@
   }
   function addPrivateAudio(article,conversation,message){
     const revision=state.navigation,session=state.session,button=document.createElement('button');button.type='button';uiLocale.setMessage(button,uiLocale.message('تحميل الصوت الخاص'));article.appendChild(button);
-    button.addEventListener('click',async()=>{if(!active(revision))return;button.disabled=true;try{const response=await auth().authorizedFetch('/messages/conversations/'+encodeURIComponent(conversation)+'/messages/'+encodeURIComponent(message)+'/audio');if(!response.ok)throw Object.assign(new Error('AUDIO_UNAVAILABLE'),{status:response.status});const blob=await response.blob();if(!active(revision)||session!==state.session||!article.isConnected)return;const url=URL.createObjectURL(blob);playbackUrls.add(url);const audio=article.querySelector('audio');audio.src=url;button.hidden=true;await audio.play().catch(()=>{})}catch(error){invalidateDeniedThread(error,conversation,revision);if(active(revision))status(uiLocale.message('تعذر تحميل الصوت الخاص؛ حاول مجددًا'))}finally{button.disabled=false}});
+    button.addEventListener('click',async()=>{if(!active(revision))return;button.disabled=true;try{const response=await auth().authorizedFetch('/messages/conversations/'+encodeURIComponent(conversation)+'/messages/'+encodeURIComponent(message)+'/audio');if(!response.ok)throw Object.assign(new Error('AUDIO_UNAVAILABLE'),{status:response.status});const blob=await response.blob();if(!active(revision)||session!==state.session||!article.isConnected)return;const url=URL.createObjectURL(blob);playbackUrls.add(url);const audio=article.querySelector('audio');audio.src=url;button.hidden=true;await audio.play().catch(()=>{})}catch(error){invalidateDeniedThread(error,conversation,session);if(active(revision))status(uiLocale.message('تعذر تحميل الصوت الخاص؛ حاول مجددًا'))}finally{button.disabled=false}});
   }
   async function sendVoice(){
     if(!state.audioAllowed){status(uiLocale.message('يلزم اعتماد سياسة الصوت الخاص وتفعيلها قبل التسجيل أو الرفع.'));return}
