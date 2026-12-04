@@ -1,0 +1,82 @@
+vvvvv PROCESS ATSPI_KEY_PRESSED_EVENT: 'Control_L' (37) vvvvv
+22:09:07.989568 - HOST_APP: [application: 'Google Chrome for Testing']
+22:09:07.989597 - WINDOW: [frame: 'HYDROLAND | هيدرولاند - Google Chrome for Testing']
+22:09:07.989618 - LOCATION: [push button: 'شركة أو جهة']
+22:09:07.989635 - CONSUME: False Non-Orca modifier not in Learn Mode
+22:09:07.989647 - DEFAULT: Interrupting presentation
+22:09:07.989865 - WEB: Flushing live region messages
+22:09:07.989908 - FOCUS MANAGER: Locus of focus is [push button: 'شركة أو جهة']
+22:09:07.989931 - DEFAULT: Presenting keyboard event
+22:09:07.989953 - SPEECH GENERATOR: None voice requested with language='None', dialect=''
+22:09:07.989966 - SPEECH: Last spoke 0.0266 seconds ago
+22:09:07.989984 - SPEECH OUTPUT: 'left control' {'family': {'name': 'Arabic', 'lang': 'ar', 'dialect': 'none'}}
+22:09:07.990039 - SPEECH DISPATCHER: Speaking 'left control' as string
+22:09:07.990050 - SPEECH DISPATCHER: Speaking 'left control' as string
+22:09:07.990075 - SCRIPT MANAGER: Active script is: Google Chrome for Testing (module=orca.scripts.toolkits.Chromium.script) speechdispatcherfactory.speak > speechdispatcherfactory._speak > ssml.markupText > script_manager.getActiveScript
+22:09:07.991194 - FOCUS MANAGER: Locus of focus is [push button: 'شركة أو جهة']
+22:09:07.992121 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:4"/>left <mark name="5:12"/>control</speak>' 
+                  ORCA rate 5.0, pitch 5.0, volume 5.0, language ar, punctuation: MOST
+                  SD rate 2, pitch 10, volume 100, language ar-none
+22:09:07.992388 - CONSUMED: False Should not consume
+22:09:07.992419 - SCRIPT MANAGER: Active script is: Google Chrome for Testing (module=orca.scripts.toolkits.Chromium.script) orca.start > event_manager._processKeyboardEvent > input_event.process > script_manager.getActiveScript
+22:09:07.993035 - INPUT EVENT: _inFocusMode: False
+22:09:07.993046 - INPUT EVENT: _focusModeIsSticky: False
+22:09:07.993054 - INPUT EVENT: _browseModeIsSticky: False
+22:09:07.993062 - TOTAL PROCESSING TIME: 0.0035
+^^^^^ PROCESS ATSPI_KEY_PRESSED_EVENT: 'Control_L' (37) ^^^^^
+vvvvv PROCESS ATSPI_KEY_RELEASED_EVENT: 'Control_L' (37) vvvvv
+^^^^^ PROCESS ATSPI_KEY_RELEASED_EVENT: 'Control_L' (37) ^^^^^
+vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 16) vvvvv
+22:09:08.131682 - SPEECH OUTPUT: 'HYDROLAND | هيدرولاند - Google Chrome for Testing' {'family': {'name': 'Arabic', 'gender': None, 'lang': 'ar', 'dialect': 'none', 'variant': None}, 'established': False}
+22:09:08.131699 - SPEECH DISPATCHER: Speaking 'HYDROLAND | هيدرولاند - Google Chrome for Testing' as string
+22:09:08.149536 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:9"/>HYDROLAND <mark name="10:11"/>| <mark name="12:21"/>هيدرولاند <mark name="22:23"/>- <mark name="24:30"/>Google <mark name="31:37"/>Chrome <mark name="38:41"/>for <mark name="42:49"/>Testing</speak>' 
+22:09:08.150117 - SPEECH OUTPUT: 'HYDROLAND | هيدرولاند' {'family': {'name': 'Arabic', 'gender': None, 'lang': 'ar', 'dialect': 'none', 'variant': None}, 'established': False}
+22:09:08.150137 - SPEECH DISPATCHER: Speaking 'HYDROLAND | هيدرولاند' as string
+22:09:08.153441 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:9"/>HYDROLAND <mark name="10:11"/>| <mark name="12:21"/>هيدرولاند</speak>' 
+22:09:08.153754 - SPEECH OUTPUT: 'document web.' {'family': {'name': 'Arabic', 'gender': None, 'lang': 'ar', 'dialect': 'none', 'variant': None}, 'established': False}
+22:09:08.153776 - SPEECH DISPATCHER: Speaking 'document web.' as string
+22:09:08.156552 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:8"/>document <mark name="9:13"/>web.</speak>' 
+^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 15) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 14) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 13) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 12) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 11) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:text-changed:delete (queue size: 10) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:text-changed:delete ^^^^^
+vvvvv PROCESS OBJECT EVENT object:text-changed:insert (queue size: 9) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:text-changed:insert ^^^^^
+vvvvv PROCESS OBJECT EVENT object:selection-changed (queue size: 8) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:selection-changed ^^^^^
+vvvvv PROCESS OBJECT EVENT object:state-changed:selected (queue size: 7) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:state-changed:selected ^^^^^
+vvvvv PROCESS OBJECT EVENT object:selection-changed (queue size: 6) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:selection-changed ^^^^^
+vvvvv PROCESS OBJECT EVENT object:state-changed:selected (queue size: 5) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:state-changed:selected ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:add (queue size: 4) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:add ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:add (queue size: 3) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:add ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:add (queue size: 2) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:add ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:add (queue size: 1) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:add ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:add (queue size: 0) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:add ^^^^^
+22:09:08.333057 - SPEECH OUTPUT: 'تم تحديث الجهات والمدفوعات من النظام · ٠١:٠٩:٠٧ ص' {'family': {'name': 'Arabic', 'gender': None, 'lang': 'ar', 'dialect': 'none', 'variant': None}}
+22:09:08.333068 - SPEECH DISPATCHER: Speaking 'تم تحديث الجهات والمدفوعات من النظام · ٠١:٠٩:٠٧ ص' as string
+22:09:08.334775 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:2"/>تم <mark name="3:8"/>تحديث <mark name="9:15"/>الجهات <mark name="16:26"/>والمدفوعات <mark name="27:29"/>من <mark name="30:36"/>النظام <mark name="37:38"/>· <mark name="39:47"/>٠١:٠٩:٠٧ <mark name="48:49"/>ص</speak>' 
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 0) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^
+vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 1) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+vvvvv PROCESS OBJECT EVENT object:state-changed:focused (queue size: 0) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:state-changed:focused ^^^^^
+vvvvv PROCESS OBJECT EVENT object:children-changed:remove (queue size: 0) vvvvv
+^^^^^ PROCESS OBJECT EVENT object:children-changed:remove ^^^^^

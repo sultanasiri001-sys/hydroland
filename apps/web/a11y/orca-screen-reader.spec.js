@@ -5,7 +5,7 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {openWorkspaceSwitcher} from '../e2e/portal-test-helpers.js';
-import {createNativeStartupBarrier,nativeControlInterruption} from './orca-native-observation.mjs';
+import {createNativePresentationBarrier,createNativeStartupBarrier,nativeControlInterruption} from './orca-native-observation.mjs';
 
 const run=promisify(execFile);
 const locale=process.env.HL_ORCA_LOCALE;
@@ -84,6 +84,12 @@ test('Orca announces controls across all seven portals with the selected languag
 
   async function announce(surface,name,locator){
     await expect(locator).toBeVisible();
+    const observePresentation=createNativePresentationBarrier();
+    let nativePreparation;
+    await expect.poll(async()=>{
+      nativePreparation=observePresentation(await readLog(),Date.now());
+      return Boolean(nativePreparation);
+    },{timeout:15_000,message:'native presentation must settle before '+surface}).toBe(true);
     // Interrupt the previous page-load/live-region reading with an ordinary
     // desktop keystroke. This does not mute speech or inject an utterance; the
     // measured focus starts only after the real monitor becomes quiet.
@@ -127,7 +133,7 @@ test('Orca announces controls across all seven portals with the selected languag
     const clip=wav(pcm),clipName='speech-'+locale+'-'+surface+'.wav';
     await mkdir(evidenceDir,{recursive:true});
     await writeFile(path.join(evidenceDir,clipName),clip);
-    rows.push({surface,locale,name,utterance,interruption:{logOffset:interruptionOffset,...interruption},audio:{file:clipName,sha256:createHash('sha256').update(clip).digest('hex'),format:'PCM16LE mono 16000Hz',startByte:audioStart,...signal},observedAt:new Date().toISOString()});
+    rows.push({surface,locale,name,utterance,nativePreparation,interruption:{logOffset:interruptionOffset,...interruption},audio:{file:clipName,sha256:createHash('sha256').update(clip).digest('hex'),format:'PCM16LE mono 16000Hz',startByte:audioStart,...signal},observedAt:new Date().toISOString()});
   }
 
   async function selectLanguage(){
