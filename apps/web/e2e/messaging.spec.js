@@ -247,9 +247,13 @@ test('same-conversation send refresh preserves newer text and private audio draf
 });
 
 test('pending microphone permission is cancelled by discard and never leaves a stale stream running',async({page})=>{
-  const {dialog,select}=await historyFixture(page);await select('history-a');await dialog.locator('summary').click();
+  const {dialog,select}=await historyFixture(page);await select('history-a');
+  // Exercise discard after conversation, read, indicator and policy setup settles.
+  await expect(dialog.locator('[data-message-title]')).toHaveText('Long conversation');
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('summary').click();
   await page.evaluate(()=>{window.audioStops=0;window.audioRequests=0;Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:()=>{window.audioRequests++;return new Promise(resolve=>window.finishAudioPermission=()=>resolve({getTracks:()=>[{stop:()=>window.audioStops++}]}))}}})});
-  await dialog.locator('[data-record-voice]').click();await expect(dialog.locator('[data-record-voice]')).toBeDisabled();await expect.poll(()=>page.evaluate(()=>window.audioRequests)).toBe(1);
+  await dialog.locator('[data-record-voice]').click();await expect.poll(()=>page.evaluate(()=>window.audioRequests)).toBe(1);await expect(dialog.locator('[data-record-voice]')).toBeDisabled();
   await dialog.locator('[data-discard-voice]').click();await page.evaluate(()=>window.finishAudioPermission());await expect.poll(()=>page.evaluate(()=>window.audioStops)).toBe(1);await expect(dialog.locator('[data-stop-voice]')).toBeDisabled();await expect(dialog.locator('[data-audio-preview]')).toBeHidden();
 });
 
