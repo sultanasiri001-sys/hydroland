@@ -85,7 +85,10 @@
   "تم منح تفويض التوصية": "Recommendation authority granted",
   "تم سحب تفويض التوصية": "Recommendation authority revoked",
   "الوثائق والتراخيص": "Documents and licenses",
-  "جواز الأصل": "Asset passport"
+  "جواز الأصل": "Asset passport",
+  "إزالة القارب المسودّة": "Retire draft boat",
+  "هل تريد إزالة القارب المسودّة من القائمة النشطة؟ ستبقى المستندات وسجلات التدقيق محفوظة.": "Retire this draft boat from active use? Documents and audit history will be preserved.",
+  "قارب مؤرشف — للعرض فقط": "Retired boat — read only"
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -115,7 +118,7 @@
   const statusNames={PENDING:'بانتظار تدقيق المركز',OPERATIONS_PENDING:'بانتظار توصية العمليات البحرية',PLATFORM_PENDING:'بانتظار الإدارة العليا',ON_HOLD:'معلق',RETURNED:'مُعاد للتعديل',VERIFIED:'معتمد',REJECTED:'مرفوض'};
   function centerPicker(asset){
     const membership=state.memberships.find(m=>m.organization.id===asset.organizationId);
-    if(asset.reviewCenterId||membership?.organization.kind!=='MARINE_OPERATOR'||membership.role!=='OWNER')return '';
+    if(asset.status==='RETIRED'||asset.reviewCenterId||membership?.organization.kind!=='MARINE_OPERATOR'||membership.role!=='OWNER')return '';
     return uiLocale.html`<form class="hl-marine-form" data-center-binding><label>المركز الذي يتبع له القارب<select required name="centerId"><option value="">اختر المركز</option>${state.centers.map(center=>uiLocale.html`<option value="${esc(center.id)}">${esc(center.displayName)}</option>`).join('')}</select></label><button>تحديد مركز التدقيق</button></form>`;
   }
   function canCorrect(doc) {
@@ -143,14 +146,14 @@
     return 'unknown';
   }
 
-  function documentRecord(doc, assetId, now) {
+  function documentRecord(doc, assetId, now, readOnly=false) {
     const status = documentState(doc, now);
     return uiLocale.html`<div class="hl-marine-record">
       <p>${esc(doc.referenceNumber || uiLocale.t('بدون مرجع'))} · ${esc(fmtDate(doc.expiresAt))}${doc.originalName ? ' · '+esc(doc.originalName) : ''}</p>
       <p>${uiLocale.label(statusNames[doc.status] || doc.status)}${status === 'expired' || status === 'incomplete' ? ' · '+uiLocale.label(slotLabels[status]) : ''}</p>
       ${doc.reviewNote ? uiLocale.html`<p>${esc(doc.reviewNote)}</p>` : ''}
       ${doc.hasFile ? uiLocale.html`<button type="button" data-marine-doc-access="${esc(doc.id)}" data-marine-asset-id="${esc(assetId)}">عرض الملف</button>` : ''}
-      ${correctionForm(doc)}
+      ${readOnly ? '' : correctionForm(doc)}
     </div>`;
   }
 
@@ -173,18 +176,22 @@
     return uiLocale.html`<section class="hl-marine-slot" data-document-slot="${esc(type)}">
       <div class="hl-marine-row"><h5>${uiLocale.label(docName(type))}</h5>
         <span class="hl-marine-badge" data-document-state="${status}">${uiLocale.label(slotLabels[status])}</span></div>
-      ${records.map(doc => documentRecord(doc, asset.id, now)).join('')}
-      ${records.some(canCorrect) ? '' : uploadForm(type, records.length > 0)}
+      ${records.map(doc => documentRecord(doc, asset.id, now, asset.status==='RETIRED')).join('')}
+      ${asset.status==='RETIRED' ? '' : records.some(canCorrect) ? '' : uploadForm(type, records.length > 0)}
     </section>`;
   }
 
   function renderAsset(asset) {
     const now = Date.now();
+    const membership=state.memberships.find(m=>m.organization.id===asset.organizationId);
+    const canRetire=asset.status==='DRAFT'&&membership?.role==='OWNER'&&membership?.organization.kind==='MARINE_OPERATOR';
     return uiLocale.html`<article class="hl-marine-asset" data-marine-asset="${esc(asset.id)}">
       <div class="hl-marine-row"><div><strong>${esc(asset.name)}</strong><small> · ${esc(asset.assetType)} · ${esc(asset.registrationNumber || uiLocale.t('بدون رقم'))}</small></div>
         <span class="hl-marine-state">${esc(asset.status)}</span></div>
       <p class="hl-marine-note" data-marine-hull>${uiLocale.label('رقم الهيكل: {0}', [asset.hullNumber || uiLocale.t('غير مسجل')])}</p>
       <button type="button" data-asset-passport-kind="MARINE" data-asset-passport-id="${esc(asset.id)}">${uiLocale.label("جواز الأصل")}</button>
+      ${canRetire ? uiLocale.html`<button type="button" data-marine-retire="${esc(asset.id)}">${uiLocale.label('إزالة القارب المسودّة')}</button>` : ''}
+      ${asset.status==='RETIRED' ? uiLocale.html`<p class="hl-marine-note">${uiLocale.label('قارب مؤرشف — للعرض فقط')}</p>` : ''}
       ${centerPicker(asset)}
       <div class="hl-marine-slots">${Object.keys(documentNames).map(type => documentSlot(type, asset, now)).join('')}</div>
     </article>`;
@@ -272,11 +279,15 @@
     }catch(error){if(view===generation)alert(error.message)}finally{button.disabled=false}
   });
   content.addEventListener('click',async event=>{
-    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision]');if(!button)return;
+    const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision],[data-marine-retire]');if(!button)return;
     const view=generation,queue='/marine-operations/'+state.role+'/documents/';
     const card=button.closest('[data-marine-doc]');button.disabled=true;
     try{
-      if(button.dataset.marineDecision){
+      if(button.hasAttribute('data-marine-retire')){
+        if(!window.confirm(uiLocale.t('هل تريد إزالة القارب المسودّة من القائمة النشطة؟ ستبقى المستندات وسجلات التدقيق محفوظة.')))return;
+        await request('/marine-operations/assets/'+encodeURIComponent(button.dataset.marineRetire)+'/retire',{method:'POST'});
+        if(view===generation)await refresh();
+      }else if(button.dataset.marineDecision){
         const outcome=button.dataset.marineDecision,note=card.querySelector('[data-review-note]').value.trim();
         if(['RECOMMEND','REJECTED','ON_HOLD','RETURNED'].includes(outcome)&&!note)throw new Error(uiLocale.t('سبب القرار مطلوب'));
         const doc=state.pending.find(d=>d.id===card.dataset.marineDoc);
