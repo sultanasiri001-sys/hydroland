@@ -15,7 +15,9 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # The verified 1164-case run took 34m38s including evidence uploads.
+    # Leave room for the added withdrawal regressions and normal runner variance.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
