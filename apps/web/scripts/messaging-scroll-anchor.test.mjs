@@ -54,6 +54,7 @@ test('list cache invalidation uses the last authorized response in the active se
     let cleared=0;
     const list=vm.runInNewContext(source.slice(start,end)+';requestConversationList',{
       state,auth:()=>({isAuthenticated:()=>true}),resetConversation:()=>{cleared++},
+      rememberWithdrawals:()=>{},redactKnownWithdrawals:()=>{},
       updateMessageIndicators:()=>{},request:()=>new Promise((resolve,reject)=>replies.push(status=>{
         if(status===200)resolve([]);
         else reject(Object.assign(new Error('request failed'),{status}));

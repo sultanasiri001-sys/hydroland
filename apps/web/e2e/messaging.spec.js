@@ -424,6 +424,50 @@ for(const operation of ['read','withdraw'])test('a withdrawal observed after nav
   await expect(previous).toContainText('رسالة محذوفة');await expect(previous).not.toContainText('History message 401');
 });
 
+test('a background withdrawal stays redacted when the closed dialog reopens during a list outage',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);
+  await select('history-a');await page.waitForFunction(()=>window.__historyPending===0);
+  await dialog.locator('[data-messages-close]').click();await expect(dialog).not.toBeVisible();
+  Object.assign(control.messages.at(-1),{withdrawnAt:'2026-12-04T00:00:00Z',body:null,mediaUrl:null,privateAudio:false});
+  await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+  const preview=dialog.locator('[data-conversation-id="history-a"]');
+  await expect(preview).toContainText('رسالة محذوفة');await expect(preview).not.toContainText('History message 401');
+  control.listError=503;await page.locator('#top-messages').click();await expect(dialog).toBeVisible();
+  await page.waitForFunction(()=>window.__historyPending===0);
+  await expect(preview).toContainText('رسالة محذوفة');await expect(preview).not.toContainText('History message 401');
+});
+
+for(const switchSession of [false,true])test('a superseded successful list contributes withdrawals only within its authority session (switch='+switchSession+')',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);
+  await select('history-a');await page.waitForFunction(()=>window.__historyPending===0);
+  const gate=deferred();let started=0;
+  const stale=[{id:'history-a',title:'STALE LIST TITLE',participants:[],latestMessage:{...control.messages.at(-1),withdrawnAt:'2026-12-04T00:00:00Z',body:null,mediaUrl:null,privateAudio:false}}];
+  await page.route(/\/api\/v1\/messages\/conversations$/,async route=>{
+    const index=started++;
+    if(index===0){await gate.promise;return json(route,stale)}
+    if(index===1)return json(route,{message:'List temporarily unavailable'},503);
+    return route.fallback();
+  });
+  await page.evaluate(()=>{window.lateWithdrawnList=window.HydrolandMessages.reload()});await expect.poll(()=>started).toBe(1);
+  await page.evaluate(()=>window.HydrolandMessages.reload());await expect.poll(()=>started).toBe(2);
+  if(switchSession){
+    await page.evaluate(()=>{sessionStorage.setItem('hl-access-token','new-session-access');sessionStorage.setItem('hl-refresh-token','new-session-refresh');document.dispatchEvent(new CustomEvent('hydroland:auth-changed'))});
+    await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+    await select('history-a');await expect(dialog.locator('[data-message-id="history-a-401"]')).toBeVisible();
+    await page.waitForFunction(()=>window.__historyPending===1);
+  }
+  gate.resolve();await page.evaluate(()=>window.lateWithdrawnList);
+  const preview=dialog.locator('[data-conversation-id="history-a"]'),message=dialog.locator('[data-message-id="history-a-401"]');
+  await expect(preview).not.toContainText('STALE LIST TITLE');
+  if(switchSession){
+    await expect(preview).toContainText('History message 401');await expect(message).toContainText('History message 401');
+    await expect(preview).not.toContainText('رسالة محذوفة');
+  }else{
+    await expect(preview).toContainText('رسالة محذوفة');await expect(message).toContainText('رسالة محذوفة');
+    await expect(preview).not.toContainText('History message 401');await expect(message).not.toContainText('History message 401');
+  }
+});
+
 
 test('list authorization denial clears cached conversation history while a transient failure retains it',async({page})=>{
   const {dialog,select,control}=await historyFixture(page);

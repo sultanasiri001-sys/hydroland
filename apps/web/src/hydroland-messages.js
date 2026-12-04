@@ -302,6 +302,11 @@
     const sameSession=()=>session===state.session&&auth()?.isAuthenticated?.();
     try{
       const list=await request('/messages/conversations');
+      // Withdrawal facts remain valid even if a newer list request superseded
+      // this response. Never carry them across an authority-session boundary.
+      if(sameSession()&&Array.isArray(list)){
+        rememberWithdrawals(list.map(item=>item.latestMessage));redactKnownWithdrawals();
+      }
       if(!sameSession()||revision!==state.listRevision)throw new Error('LIST_SUPERSEDED');
       state.lastAuthorizedListRevision=revision;
       return {list,revision,session};
@@ -322,6 +327,9 @@
     rememberWithdrawals(list.map(item=>item.latestMessage));
     state.conversations=list.map(item=>({...item,latestMessage:redactMessage(item.latestMessage)}));
     redactKnownWithdrawals();
+    // Opening after a transient list failure must display the current cache,
+    // including withdrawals received while the dialog was closed.
+    if(state.dialog&&!state.dialog.open)renderList();
   }
   const load=async()=>{if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{applyConversationList(await requestConversationList());updateMessageIndicators(countUnreadConversations(state.conversations));renderList();return state.conversations}catch(error){if(!['AUTH_CHANGED','LIST_SUPERSEDED'].includes(error.message))status((error.message || uiLocale.message('تعذر تحميل الرسائل')));return[]}};
   const refreshMessageIndicators=async()=>{const refresh=++state.refreshRevision;if(!auth()?.isAuthenticated?.()){state.conversations=[];state.current=null;updateMessageIndicators(0);return[]}try{applyConversationList(await requestConversationList());updateMessageIndicators(countUnreadConversations(state.conversations));if(state.dialog?.open&&refresh===state.refreshRevision){
