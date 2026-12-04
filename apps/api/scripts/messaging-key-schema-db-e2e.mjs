@@ -133,6 +133,25 @@ try {
       const historyList = await service.listConversations(owner);
       assert.equal(historyList.find(item => item.id === history.id).latestMessage.id, messageId(402)); scenarios++;
       assert.equal(notices.length, 2, 'History reads must never deliver notifications'); scenarios++;
+      // Revalidation includes its anchor, retains SQL sub-ms ordering, and is
+      // bounded by the loaded window even when newer messages have arrived.
+      const through=await service.listMessages(owner, history.id, undefined, messageId(401));
+      assert.deepEqual(ids(through), expected(202,401)); assert.equal(through.olderCursor,messageId(202)); scenarios++;
+      assert.deepEqual(ids(await service.listMessages(owner,history.id,undefined,messageId(201))),expected(2,201)); scenarios++;
+      const throughFirst=await service.listMessages(owner,history.id,undefined,messageId(1));
+      assert.deepEqual(ids(throughFirst),[messageId(1)]); assert.equal(throughFirst.hasMore,false); scenarios++;
+      for(const cursor of ['', 'not-a-cursor', [messageId(202)], randomUUID(), text.id]){
+        await assert.rejects(()=>service.listMessages(owner,history.id,undefined,cursor),error=>error.getStatus?.()===400); scenarios++;
+      }
+      await assert.rejects(()=>service.listMessages(owner,history.id,messageId(202),messageId(401)),error=>error.getStatus?.()===400); scenarios++;
+      for(const actor of [outsider,peer]){
+        await assert.rejects(()=>service.listMessages(actor,history.id,undefined,messageId(401)),error=>error.getStatus?.()===403); scenarios++;
+      }
+      await db.$executeRawUnsafe(`UPDATE "Message" SET "withdrawnAt"=NOW(),body='[withdrawn]',"mediaUrl"=NULL WHERE id='${messageId(5)}'`);
+      const withdrawn=(await service.listMessages(owner,history.id,undefined,messageId(201))).messages.find(message=>message.id===messageId(5));
+      assert.ok(withdrawn.withdrawnAt); assert.equal(withdrawn.body,null); assert.equal(withdrawn.mediaUrl,null); scenarios++;
+      await db.$executeRawUnsafe(`DELETE FROM "Message" WHERE id='${messageId(401)}'`);
+      await assert.rejects(()=>service.listMessages(owner,history.id,undefined,messageId(401)),error=>error.getStatus?.()===400); scenarios++;
       console.log(`Messaging ${type} schema: PASS (${scenarios - beforeScenarios} scenarios)`);
     } finally {
       await db.$disconnect();

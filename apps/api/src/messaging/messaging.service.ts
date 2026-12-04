@@ -74,17 +74,21 @@ export class MessagingService {
   // The cursor is the oldest message ID in the previous page. Resolve its
   // (createdAt,id) boundary in PostgreSQL, not a JS Date, to retain microseconds
   // and support both deployed UUID keys and canonical text keys.
-  async listMessages(accountId:string,conversationId:string,before?:unknown){
+  // `through` includes a previously loaded newest message, so a client can
+  // revalidate its bounded history without chasing newly arriving messages.
+  async listMessages(accountId:string,conversationId:string,before?:unknown,through?:unknown){
     await this.requireParticipant(accountId,conversationId);
-    if(before!==undefined){
-      if(typeof before!=='string')throw new BadRequestException('Invalid message history cursor.');
-      this.requireIdentifier(before);
+    if(before!==undefined&&through!==undefined)throw new BadRequestException('Choose one message history cursor.');
+    const cursor=through===undefined?before:through;
+    if(cursor!==undefined){
+      if(typeof cursor!=='string')throw new BadRequestException('Invalid message history cursor.');
+      this.requireIdentifier(cursor);
       const anchor=await this.db.$queryRaw<Array<{ok:number}>>(Prisma.sql`
-        SELECT 1 AS "ok" FROM "Message" WHERE "conversationId"=${this.conversationKey(conversationId)} AND "id"=${this.messageKey(before)} LIMIT 1
+        SELECT 1 AS "ok" FROM "Message" WHERE "conversationId"=${this.conversationKey(conversationId)} AND "id"=${this.messageKey(cursor)} LIMIT 1
       `);
       if(!anchor.length)throw new BadRequestException('Invalid message history cursor.');
     }
-    return this.messages(accountId,conversationId,before as string|undefined);
+    return this.messages(accountId,conversationId,cursor as string|undefined,through!==undefined);
   }
 
   async sendMessage(accountId:string,conversationId:string,input:SendMessageInput){
@@ -125,9 +129,9 @@ export class MessagingService {
     WHERE cp."conversationId"=${this.conversationKey(conversationId)} ORDER BY cp."joinedAt" ASC
   `)}
 
-  private async messages(accountId:string,conversationId:string,before?:string){
+  private async messages(accountId:string,conversationId:string,before?:string,inclusive=false){
     const boundary=before===undefined?Prisma.empty:Prisma.sql`
-      AND (m."createdAt",m."id") < (
+      AND (m."createdAt",m."id") ${inclusive?Prisma.sql`<=`:Prisma.sql`<`} (
         SELECT anchor."createdAt",anchor."id" FROM "Message" anchor
         WHERE anchor."conversationId"=${this.conversationKey(conversationId)} AND anchor."id"=${this.messageKey(before)}
       )
