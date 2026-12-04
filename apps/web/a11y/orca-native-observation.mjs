@@ -41,6 +41,36 @@ export function nativeControlInterruption(log){
   return null;
 }
 
+// A portal can be DOM-visible while its native focus/live-region events are
+// still being processed. Wait for that real presentation queue to settle
+// before interrupting it, so a late portal event cannot restart the old speech.
+// This boundary does not replace the subsequent PCM/name/voice assertions.
+export function createNativePresentationBarrier(){
+  let lastActivity=-1;
+  let stableSince=null;
+  return (log,nowMs)=>{
+    const presentations=[...log.matchAll(/^.*(?:SPEECH DISPATCHER: Speaking|WEB SAY ALL:|WEB: Doing SayAll).*$/gm)];
+    const stack=[];
+    let lastProcessedEventOffset=-1;
+    for(const boundary of log.matchAll(/^(vvvvv|\^{5}) PROCESS ((?:OBJECT EVENT|ATSPI_KEY_(?:PRESSED|RELEASED)_EVENT)[^\n]*?) (vvvvv|\^{5})$/gm)){
+      const [line,marker,rawEvent,ending]=boundary;
+      const event=rawEvent.replace(/ \(queue size: \d+\)$/,'');
+      if(marker!==ending||marker==='^^^^^'&&stack.at(-1)!==event){lastActivity=-1;stableSince=null;return null;}
+      if(marker==='vvvvv')stack.push(event);
+      else{stack.pop();lastProcessedEventOffset=boundary.index+line.length;}
+    }
+    // A completed inner key event must not hide its still-open outer event.
+    if(stack.length){lastActivity=-1;stableSince=null;return null;}
+    const lastPresentationOffset=presentations.at(-1)?.index??-1;
+    const activity=Math.max(lastPresentationOffset,lastProcessedEventOffset);
+    if(activity<0){lastActivity=-1;stableSince=null;return null;}
+    if(activity!==lastActivity){lastActivity=activity;stableSince=nowMs;}
+    const stableForMs=nowMs-stableSince;
+    if(stableForMs<600)return null;
+    return {lastPresentationOffset,lastProcessedEventOffset,stableForMs};
+  };
+}
+
 // Native document loading and the following asynchronous Say All/live-region
 // queue can arrive after DOMContentLoaded. Wait for the real load event and a
 // short stable presentation queue before the ordinary interrupt key. This is

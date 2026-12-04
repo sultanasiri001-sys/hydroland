@@ -47,6 +47,12 @@ try{
   r=await fetch(base+`/messages/conversations/${conversationId}/messages?before=${voiceMessageId}`,{headers:headers(outsiderToken)});if(r.status!==403)throw new Error(`Outsider history expected 403, got ${r.status}`);
   r=await fetch(base+`/messages/conversations/${conversationId}/messages?before=invalid`,{headers:headers(senderToken)});if(r.status!==400)throw new Error(`Invalid history cursor expected 400, got ${r.status}`);
   r=await fetch(base+`/messages/conversations/${conversationId}/messages?before=${voiceMessageId}&before=${textMessageId}`,{headers:headers(senderToken)});if(r.status!==400)throw new Error(`Repeated history cursor query expected 400, got ${r.status}`);
+  body=await ok(await fetch(base+`/messages/conversations/${conversationId}/messages?through=${voiceMessageId}`,{headers:headers(recipientToken)}));
+  if(body.messages?.length!==2||body.messages.at(-1).id!==voiceMessageId)throw new Error('Inclusive history cursor did not retain its anchor');
+  for(const query of [`before=${textMessageId}&through=${voiceMessageId}`,`through=${voiceMessageId}&through=${textMessageId}`,'through=invalid']){
+    r=await fetch(base+`/messages/conversations/${conversationId}/messages?${query}`,{headers:headers(senderToken)});if(r.status!==400)throw new Error(`Invalid inclusive history cursor expected 400, got ${r.status}`);
+  }
+  r=await fetch(base+`/messages/conversations/${conversationId}/messages?through=${voiceMessageId}`,{headers:headers(outsiderToken)});if(r.status!==403)throw new Error(`Outsider inclusive history expected 403, got ${r.status}`);
 
   r=await fetch(base+`/messages/conversations/${conversationId}/messages`,{method:'POST',headers:headers(outsiderToken),body:JSON.stringify({kind:'TEXT',body:'forbidden'})});if(r.status!==403)throw new Error(`Outsider send expected 403, got ${r.status}`);
   r=await fetch(base+`/messages/conversations/${conversationId}/messages`,{method:'POST',headers:headers(senderToken),body:JSON.stringify({kind:'VOICE',mediaUrl:'http://insecure.test/voice.m4a',durationSec:3})});if(r.status!==400)throw new Error(`Insecure voice URL expected 400, got ${r.status}`);
@@ -56,7 +62,7 @@ try{
   const readRows=await db.$queryRawUnsafe('SELECT "lastReadAt" FROM "ConversationParticipant" WHERE "conversationId"=$1 AND "accountId"=$2',conversationId,recipient.id);if(!readRows[0]?.lastReadAt)throw new Error('Read marker did not persist');
   const recipientNotifications=await db.notification.findMany({where:{accountId:recipient.id,type:'MESSAGE_RECEIVED'}});if(!recipientNotifications.length)throw new Error('Recipient message notification was not created');
 
-  console.log('Messaging HTTP/DB E2E passed: auth guard, conversation creation/list, participant-only read/send/history, bounded latest/older page contract, invalid/repeated cursor rejection, text persistence, voice metadata validation, read persistence and notification delivery.');
+  console.log('Messaging HTTP/DB E2E passed: auth guard, conversation creation/list, participant-only read/send/history, bounded latest/older/inclusive page contract, invalid/repeated/mixed cursor rejection, text persistence, voice metadata validation, read persistence and notification delivery.');
 } finally {
   if(conversationId)await db.$executeRawUnsafe('DELETE FROM "Conversation" WHERE "id"=$1',conversationId).catch(()=>{});
   for(const account of accounts){await db.notification.deleteMany({where:{accountId:account.id}}).catch(()=>{});await db.session.deleteMany({where:{accountId:account.id}}).catch(()=>{});await db.account.delete({where:{id:account.id}}).catch(()=>{});}

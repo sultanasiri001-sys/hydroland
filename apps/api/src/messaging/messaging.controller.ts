@@ -19,7 +19,7 @@ export class MessagingController {
   get(@Req() request:AuthRequest,@Param('id') id:string){return this.messaging.getConversation(request.auth.accountId,id)}
 
   @Get('conversations/:id/messages')
-  history(@Req() request:AuthRequest,@Param('id') id:string,@Query('before') before:unknown){return this.messaging.listMessages(request.auth.accountId,id,before)}
+  history(@Req() request:AuthRequest,@Param('id') id:string,@Query('before') before:unknown,@Query('through') through:unknown){return this.messaging.listMessages(request.auth.accountId,id,before,through)}
 
   @Post('conversations/:id/messages')
   send(@Req() request:AuthRequest,@Param('id') id:string,@Body() body:unknown){return this.messaging.sendMessage(request.auth.accountId,id,(body??{}) as Record<string,unknown>)}

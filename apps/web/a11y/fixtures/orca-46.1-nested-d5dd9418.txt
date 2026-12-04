@@ -1,0 +1,30 @@
+22:07:10.264633 - WEB: Doing SayAll
+vvvvv PROCESS OBJECT EVENT object:text-changed:insert (queue size: 1) vvvvv
+22:08:36.476978 - OBJECT EVENT: object:text-changed:insert for [entry: 'بحث في بيانات المركز'] in [application: 'Google Chrome for Testing'] (0, 18, مسودة 125 <opaque>)
+vvvvv PROCESS ATSPI_KEY_PRESSED_EVENT: 'Tab' (23) vvvvv
+22:08:36.562346 - DEFAULT: Interrupting presentation
+22:08:36.562674 - SPEECH OUTPUT: 'tab' {'family': {'name': 'Arabic', 'lang': 'ar', 'dialect': 'none'}}
+22:08:36.562733 - SPEECH DISPATCHER: Speaking 'tab' as string
+22:08:36.562744 - SPEECH DISPATCHER: Speaking 'tab' as string
+22:08:36.565944 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:3"/>tab</speak>' 
+^^^^^ PROCESS ATSPI_KEY_PRESSED_EVENT: 'Tab' (23) ^^^^^
+vvvvv PROCESS ATSPI_KEY_RELEASED_EVENT: 'Tab' (23) vvvvv
+^^^^^ PROCESS ATSPI_KEY_RELEASED_EVENT: 'Tab' (23) ^^^^^
+vvvvv PROCESS ATSPI_KEY_PRESSED_EVENT: 'Shift_L' (50) vvvvv
+22:08:36.575100 - DEFAULT: Interrupting presentation
+22:08:36.576518 - SPEECH OUTPUT: 'left shift' {'family': {'name': 'Arabic', 'lang': 'ar', 'dialect': 'none'}}
+22:08:36.576571 - SPEECH DISPATCHER: Speaking 'left shift' as string
+22:08:36.576582 - SPEECH DISPATCHER: Speaking 'left shift' as string
+22:08:36.578824 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:4"/>left <mark name="5:10"/>shift</speak>' 
+^^^^^ PROCESS ATSPI_KEY_PRESSED_EVENT: 'Shift_L' (50) ^^^^^
+vvvvv PROCESS ATSPI_KEY_PRESSED_EVENT: 'ISO_Left_Tab' (23) vvvvv
+22:08:36.590870 - DEFAULT: Interrupting presentation
+^^^^^ PROCESS ATSPI_KEY_PRESSED_EVENT: 'ISO_Left_Tab' (23) ^^^^^
+vvvvv PROCESS ATSPI_KEY_RELEASED_EVENT: 'Shift_L' (50) vvvvv
+^^^^^ PROCESS ATSPI_KEY_RELEASED_EVENT: 'Shift_L' (50) ^^^^^
+vvvvv PROCESS ATSPI_KEY_RELEASED_EVENT: 'Tab' (23) vvvvv
+^^^^^ PROCESS ATSPI_KEY_RELEASED_EVENT: 'Tab' (23) ^^^^^
+22:08:36.615825 - SPEECH OUTPUT: 'مسودة 125 <opaque>' {'family': {'name': 'Arabic', 'gender': None, 'lang': 'ar', 'dialect': 'none', 'variant': None}}
+22:08:36.615840 - SPEECH DISPATCHER: Speaking 'مسودة 125 <opaque>' as string
+22:08:36.619996 - SPEECH DISPATCHER: Speaking '<speak><mark name="0:5"/>مسودة <mark name="6:9"/>125 <mark name="10:18"/>&lt;opaque&gt;</speak>' 
+^^^^^ PROCESS OBJECT EVENT object:text-changed:insert ^^^^^
