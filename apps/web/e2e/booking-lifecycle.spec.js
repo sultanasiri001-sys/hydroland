@@ -51,7 +51,10 @@ test('multi-seat free booking, participant editing and self-cancel work from the
   await companion.locator('[name="certificationTitle"]').fill('Advanced Open Water');
   await companion.locator('[name="certificationNumber"]').fill('AOW-22');
   await companion.locator('[name="certificationIssuer"]').fill('SSI');
+  const savedParticipant=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/trips/bookings/booking-1/participants/participant-2');
   await companion.locator('[data-save-participant]').click();
+  const savedResponse=await savedParticipant;
+  expect(savedResponse.ok()).toBe(true);
   await expect(companion.locator('[name="fullName"]')).toHaveValue('Companion Diver');
   expect(state.participants.find(row=>row.id==='participant-2')?.certificationNumber).toBe('AOW-22');
   await participantsDialog.getByRole('button', { name: 'إغلاق', exact: true }).click();
