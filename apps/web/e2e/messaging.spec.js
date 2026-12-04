@@ -395,6 +395,35 @@ for(const denial of [403,404])for(const navigation of ['another thread','closed 
   }
 });
 
+for(const operation of ['read','withdraw'])test('a withdrawal observed after navigation redacts the previous preview and fences stale lists ('+operation+')',async({page})=>{
+  const {control,dialog,select}=await historyFixture(page);
+  if(operation==='withdraw')control.messages.at(-1).senderAccountId='history-owner';
+  await select('history-a');await page.waitForFunction(()=>window.__historyPending===0);
+  const gate=deferred();let started=false;
+  const pattern=operation==='read'?/\/api\/v1\/messages\/conversations\/history-a$/:/\/api\/v1\/messages\/conversations\/history-a\/messages\/history-a-401\/withdraw$/;
+  await page.route(pattern,async route=>{
+    started=true;await gate.promise;
+    return json(route,operation==='withdraw'?{hiddenForEveryone:true}:{messages:[{...control.messages.at(-1),withdrawnAt:'2026-12-04T00:00:00Z',body:null,mediaUrl:null,privateAudio:false}]});
+  });
+  if(operation==='read')await page.evaluate(()=>{window.lateThreadRefresh=window.HydrolandMessages.refreshIndicators()});
+  else{
+    page.once('dialog',prompt=>prompt.accept());
+    await dialog.locator('[data-message-id="history-a-401"]').getByRole('button',{name:'حذف رسالتي للطرفين'}).click();
+  }
+  await expect.poll(()=>started).toBe(true);
+  await select('history-b');await expect(dialog.locator('[data-message-id="history-b-900"]')).toBeVisible();
+  await page.waitForFunction(()=>window.__historyPending===1);
+  await dialog.locator('textarea[name=body]').fill('Authorized thread B draft');
+  gate.resolve();await page.waitForFunction(()=>window.__historyPending===0);
+  const previous=dialog.locator('[data-conversation-id="history-a"]');
+  await expect(previous).toContainText('رسالة محذوفة');await expect(previous).not.toContainText('History message 401');
+  await expect(dialog.locator('[data-message-id="history-b-900"]')).toBeVisible();
+  await expect(dialog.locator('textarea[name=body]')).toHaveValue('Authorized thread B draft');
+  // A stale but authorized list must not restore the already observed withdrawal.
+  await page.evaluate(()=>window.HydrolandMessages.reload());
+  await expect(previous).toContainText('رسالة محذوفة');await expect(previous).not.toContainText('History message 401');
+});
+
 
 test('list authorization denial clears cached conversation history while a transient failure retains it',async({page})=>{
   const {dialog,select,control}=await historyFixture(page);

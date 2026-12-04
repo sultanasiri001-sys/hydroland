@@ -86,16 +86,20 @@
     return withdrawnAt?{...message,withdrawnAt,kind:'TEXT',body:null,mediaUrl:null,durationSec:null,privateAudio:false}:message;
   }
   function redactKnownWithdrawals(){
-    let changed=false;
+    let changed=false,previewChanged=false;
+    const needsRedaction=message=>withdrawnMessages.has(message?.id)&&(!message.withdrawnAt||message.body||message.mediaUrl||message.privateAudio||message.kind!=='TEXT'||message.durationSec);
     if(state.current){
       state.current.messages.forEach((message,index)=>{
-        if(!withdrawnMessages.has(message.id)||message.withdrawnAt&&!message.body&&!message.mediaUrl&&!message.privateAudio)return;
+        if(!needsRedaction(message))return;
         changed=true;state.current.messages[index]=redactMessage(message);
       });
     }
-    state.conversations=state.conversations.map(item=>({...item,latestMessage:redactMessage(item.latestMessage)}));
+    state.conversations=state.conversations.map(item=>{
+      if(!needsRedaction(item.latestMessage))return item;
+      previewChanged=true;return {...item,latestMessage:redactMessage(item.latestMessage)};
+    });
     if(changed&&state.dialog?.open)renderConversation(state.current,true);
-    if(changed&&state.dialog)renderList();
+    if((changed||previewChanged)&&state.dialog)renderList();
   }
   const request=async(path,options={})=>{const session=state.session,client=auth()?.authorizedFetch;if(!client)throw new Error('AUTH_REQUIRED');const response=await client(path,options),body=await response.json().catch(()=>null);if(session!==state.session||!auth()?.isAuthenticated?.())throw new Error('AUTH_CHANGED');if(!response.ok)throw Object.assign(new Error(body?.message||`HTTP_${response.status}`),{status:response.status});return body};
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -172,7 +176,7 @@
     if(preserveScroll)restoreMessageAnchor(stream,anchor,oldTop,oldHeight);else stream.scrollTop=stream.scrollHeight;
   };
   function addMessageActions(article,conversationId,message) {
-    const revision=state.navigation;
+    const revision=state.navigation,session=state.session;
     for(const action of ['withdraw','report']){
       const withdraw=action==='withdraw';
       if(withdraw&&(message.withdrawnAt||message.senderAccountId!==me()))continue;
@@ -184,8 +188,11 @@
         button.disabled=true;
         try{
           const result=await requestThread('/messages/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(message.id)+'/'+action,conversationId,revision,{method:'POST',body:'{}'});
+          if(withdraw&&session===state.session&&auth()?.isAuthenticated?.()){
+            withdrawnMessages.set(message.id,result?.withdrawnAt||new Date().toISOString());redactKnownWithdrawals();
+          }
           if(!active(revision))return;
-          if(withdraw){withdrawnMessages.set(message.id,result?.withdrawnAt||new Date().toISOString());redactKnownWithdrawals();await openConversation(conversationId)}
+          if(withdraw)await openConversation(conversationId);
           else status(uiLocale.message('رقم بلاغ خدمة العملاء: {0}',[result.caseId]));
         }catch{if(active(revision))status(uiLocale.message('تعذر تنفيذ الإجراء. حدّث المحادثة وحاول مجددًا.'))}
         finally{button.disabled=false}
@@ -224,7 +231,7 @@
     const session=state.session;
     try{
       const result=await request(path,options);
-      if(active(revision)&&state.selectedId===conversationId){rememberWithdrawals(result?.messages);redactKnownWithdrawals()}
+      if(session===state.session&&auth()?.isAuthenticated?.()){rememberWithdrawals(result?.messages);redactKnownWithdrawals()}
       return result;
     }catch(error){
       invalidateDeniedThread(error,conversationId,session);
