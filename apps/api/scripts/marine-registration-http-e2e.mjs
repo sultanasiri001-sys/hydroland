@@ -65,10 +65,53 @@ try{
  await db.$executeRawUnsafe(`CREATE FUNCTION "${trigger}"() RETURNS trigger AS $$ BEGIN IF NEW."action"='MARINE_REGISTRATION_CORRECTED' AND NEW."resourceId"='${fail.id}' THEN RAISE EXCEPTION 'synthetic registration audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
  await db.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION "${trigger}"()`);triggerInstalled=true;
  assert.equal((await call(owner,path(fail.id),'POST',data(failureView,'ROLLBACK-NEW-'+suffix))).status,500);assert.deepEqual(await state(fail.id),failureBefore);assert.equal((await audit(fail.id)).length,0);pass('audit failure rolls back number, document status and readiness snapshot together');
+
+ // F02 boat-bound roster is distinct from trip assignment. Synthetic records only.
+ const boatOwner=await actor('boat-crew-owner','BOAT_OWNER');
+ const crewAccount=await actor('boat-crew-member','STAFF');
+ const otherOwner=await actor('boat-crew-other','BOAT_OWNER');
+ const boatOrg=await db.organization.create({data:{displayName:'Boat crew test '+suffix,kind:'MARINE_OPERATOR',status:'ACTIVE',ownerId:boatOwner.id}});organizations.push(boatOrg.id);
+ const boatMembership=await db.organizationMember.create({data:{organizationId:boatOrg.id,accountId:boatOwner.id,role:'OWNER',status:'ACTIVE'}});
+ const crewMembership=await db.organizationMember.create({data:{organizationId:boatOrg.id,accountId:crewAccount.id,role:'STAFF',status:'ACTIVE'}});
+ const crewBoat=await asset(boatOrg,'CREW-ROSTER');
+ const crewPath='marine-operations/assets/'+crewBoat.id+'/crew';
+ assert.equal((await call(null,crewPath)).status,401);
+ assert.equal((await call(otherOwner,crewPath)).status,403);
+ assert.equal((await call(otherOwner,crewPath,'POST',{email:crewAccount.email,duty:'CAPTAIN'})).status,403);
+ pass('F02 roster is private to the authenticated boat owner');
+ assert.equal((await call(boatOwner,crewPath,'POST',{email:crewAccount.email,duty:'INVALID'})).status,400);
+ const created=await ok(boatOwner,crewPath,'POST',{email:crewAccount.email,duty:'CAPTAIN'});
+ assert.equal(created.status,'DRAFT');assert.equal(created.operationalReady,false);
+ const listed=await ok(boatOwner,crewPath);
+ assert.equal(listed.length,1);assert.equal(listed[0].status,'DRAFT');assert.equal(listed[0].operationalReady,false);
+ assert.deepEqual(listed[0].documents,[]);
+ assert.equal((await db.crewAssignment.count({where:{accountId:crewAccount.id}})),0);
+ assert.equal((await call(boatOwner,crewPath,'POST',{email:crewAccount.email,duty:'CAPTAIN'})).status,409);
+ pass('F02 registration writes an auditable draft without trip assignment or approval');
+ await db.organizationMember.update({where:{id:crewMembership.id},data:{status:'SUSPENDED'}});
+ const unlinkedCrew=await actor('boat-crew-unlinked','STAFF');
+ assert.equal((await call(boatOwner,crewPath,'POST',{email:unlinkedCrew.email,duty:'CREW'})).status,400);
+ await db.organizationMember.update({where:{id:boatMembership.id},data:{status:'SUSPENDED'}});
+ assert.equal((await call(boatOwner,crewPath)).status,403);
+ assert.equal((await call(boatOwner,crewPath,'POST',{email:crewAccount.email,duty:'CREW'})).status,403);
+ await db.organizationMember.update({where:{id:boatMembership.id},data:{status:'ACTIVE'}});
+ assert.equal(await db.marineCrewMember.count({where:{marineAssetId:crewBoat.id}}),1);
+ pass('F02 revoked owner membership and unlinked crew deny unsafe mutation');
+ const correction=await ok(boatOwner,crewPath+'/'+created.id,'PATCH',{duty:'ENGINEER',expectedRevision:1});
+ assert.equal(correction.status,'DRAFT');assert.equal(correction.duty,'ENGINEER');assert.equal(correction.revision,2);
+ assert.equal((await call(boatOwner,crewPath+'/'+created.id,'PATCH',{duty:'CAPTAIN',expectedRevision:1})).status,409);
+ assert.equal((await call(otherOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:2})).status,403);
+ const removal=await ok(boatOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:2});
+ assert.equal(removal.status,'REMOVED');assert.equal(removal.preservedHistory,true);assert.equal(removal.operationalReady,false);
+ assert.equal((await call(boatOwner,crewPath+'/'+created.id+'/remove','POST',{expectedRevision:3})).status,409);
+ assert.equal((await db.marineCrewMember.findUnique({where:{id:created.id}})).status,'REMOVED');
+ assert.equal((await db.account.findUnique({where:{id:crewAccount.id}})).status,'ACTIVE');
+ pass('F02 draft correction uses current revision; removal preserves account and record without approval');
+
  console.log(`All ${checks} marine registration HTTP/PostgreSQL groups passed.`);
 }finally{
  if(triggerInstalled)await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "AuditEvent"`);await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${trigger}"()`);
  if(platformChanged){if(previousPlatform)await db.operationalSetting.update({where:{key:platformKey},data:{value:previousPlatform.value,updatedAt:previousPlatform.updatedAt}});else await db.operationalSetting.delete({where:{key:platformKey}});}
- await db.marineReadinessSnapshot.deleteMany({where:{marineAssetId:{in:assets}}});await db.marineAssetDocument.deleteMany({where:{marineAssetId:{in:assets}}});await db.marineAsset.deleteMany({where:{id:{in:assets}}});
+ await db.marineReadinessSnapshot.deleteMany({where:{marineAssetId:{in:assets}}});await db.marineAssetDocument.deleteMany({where:{marineAssetId:{in:assets}}});await db.marineCrewDocument.deleteMany({where:{marineCrewMember:{marineAssetId:{in:assets}}}});await db.marineCrewMember.deleteMany({where:{marineAssetId:{in:assets}}});await db.marineAsset.deleteMany({where:{id:{in:assets}}});
  await db.organizationMember.deleteMany({where:{organizationId:{in:organizations}}});await db.organization.deleteMany({where:{id:{in:organizations}}});await db.auditEvent.deleteMany({where:{actorId:{in:people}}});await db.notification.deleteMany({where:{accountId:{in:accounts}}});await db.session.deleteMany({where:{accountId:{in:accounts}}});await db.roleAssignment.deleteMany({where:{accountId:{in:accounts}}});await db.account.deleteMany({where:{id:{in:accounts}}});await db.person.deleteMany({where:{id:{in:people}}});await db.$disconnect();
 }

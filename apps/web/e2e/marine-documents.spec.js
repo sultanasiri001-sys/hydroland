@@ -23,6 +23,7 @@ test('boat operator registers marine asset and license attachment, center forwar
     if(!requireAuth(route.request()))return json(route,{message:'Unauthorized'},401);
     const body=route.request().postDataJSON();state.uploadedPayload=body;const doc={id:'marine-doc-e2e',marineAssetId:'asset-marine-e2e',documentType:body.documentType,referenceNumber:body.referenceNumber||null,expiresAt:body.expiresAt?new Date(body.expiresAt).toISOString():null,originalName:body.originalName,hasFile:Boolean(body.base64),status:'PENDING',reviewRevision:'a'.repeat(64),verifiedAt:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};state.assets[0].documents=[doc];state.pending=[doc];return json(route,{...doc,marineAsset:assetSummary()},201);
   });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/asset-marine-e2e\/crew$/,route=>json(route,[]));
   await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[{id:'center-e2e',displayName:'مركز الاختبار'}]));
   await page.route(/\/api\/v1\/marine-operations\/assets\/asset-marine-e2e\/review-center$/,route=>{
     expect(route.request().postDataJSON().centerId).toBe('center-e2e');
@@ -112,4 +113,90 @@ test('boat operator registers marine asset and license attachment, center forwar
   await expect(slot('SAFETY_CERTIFICATE')).toContainText('Replace page 2');
   await expect(slot('PERIODIC_INSPECTION').locator('[data-document-state="missing"]')).toHaveText('لم يُرفع');
   await expect(slot('COMMUNICATIONS_LICENSE').locator('[data-document-state="complete"]')).toHaveText('مكتمل');
+});
+
+test('boat owner registers an existing crew account as an unapproved draft without invoking document upload',async({page})=>{
+  const profile={id:'boat-crew-owner',email:'owner@hydroland.test',status:'ACTIVE',roleAssignments:[{id:'boat-crew-role',role:'BOAT_OWNER',status:'ACTIVE'}],person:{firstName:'Boat',lastName:'Owner',phone:null,professional:null}};
+  const membership={id:'boat-crew-member',organizationId:'boat-crew-org',accountId:profile.id,role:'OWNER',status:'ACTIVE',organization:{id:'boat-crew-org',displayName:'مشغل قوارب تجريبي',kind:'MARINE_OPERATOR',status:'ACTIVE'}};
+  const boat={id:'boat-crew-asset',organizationId:membership.organizationId,name:'قارب طاقم تجريبي',assetType:'DIVE_BOAT',status:'DRAFT',documents:[],maintenance:[],updatedAt:new Date().toISOString()};
+  const crew=[];let registered=0,documentUploads=0,crewPdfUploads=0,corrected=0,removed=0;
+  await page.route(/\/api\/v1\/me$/,route=>json(route,profile));
+  await page.route(/\/api\/v1\/credentials$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/me\/diver-profile$/,route=>json(route,{profile:null,equipment:[]}));
+  await page.route(/\/api\/v1\/organizations\/mine$/,route=>json(route,[membership]));
+  await page.route(/\/api\/v1\/marine-operations\/review-centers$/,route=>json(route,[]));
+  await page.route(/\/api\/v1\/marine-operations\/overview\/mine$/,route=>json(route,{generatedAt:new Date().toISOString(),metrics:{activeAssets:0,scheduledTrips:0,openMaintenance:0,confirmedBookings:0}}));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/mine$/,route=>json(route,[boat]));
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew$/,route=>{
+    if(route.request().method()==='GET')return json(route,crew);
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({email:'crew@example.invalid',duty:'CAPTAIN'});
+    registered++;const row={id:'crew-draft-one',marineAssetId:boat.id,duty:'CAPTAIN',status:'DRAFT',revision:1,operationalReady:false,documents:[]};
+    crew.push(row);return json(route,row,201);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one$/,route=>{
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().postDataJSON()).toEqual({duty:'ENGINEER',expectedRevision:1});
+    corrected++;Object.assign(crew[0],{duty:'ENGINEER',revision:2,status:'DRAFT'});return json(route,{id:crew[0].id,duty:'ENGINEER',revision:2,status:'DRAFT',operationalReady:false});
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one\/remove$/,route=>{
+    expect(route.request().method()).toBe('POST');expect(route.request().postDataJSON()).toEqual({expectedRevision:2});
+    removed++;Object.assign(crew[0],{revision:3,status:'REMOVED'});return json(route,{id:crew[0].id,revision:3,status:'REMOVED',operationalReady:false,preservedHistory:true});
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/documents$/,route=>{
+    documentUploads++;return json(route,{message:'unexpected document upload'},400);
+  });
+  await page.route(/\/api\/v1\/marine-operations\/assets\/boat-crew-asset\/crew\/crew-draft-one\/documents$/,route=>{
+    expect(route.request().method()).toBe('POST');
+    const data=route.request().postDataJSON();
+    expect(data.documentType).toBe('CREW_LICENSE');
+    expect(data.mimeType).toBe('application/pdf');
+    expect(Buffer.from(data.base64,'base64').toString('utf8').startsWith('%PDF-1.4')).toBe(true);
+    crewPdfUploads++;
+    const saved={id:'crew-license-e2e',documentType:data.documentType,referenceNumber:data.referenceNumber||null,
+      originalName:data.originalName,mimeType:data.mimeType,status:'PENDING',hasFile:true};
+    crew[0].documents.push(saved);return json(route,saved,201);
+  });
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>Boolean(window.HydrolandAuth&&window.HydrolandProfile&&window.HydrolandMarineDocuments));
+  await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','boat-crew-access');sessionStorage.setItem('hl-refresh-token','boat-crew-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
+  await openWorkspaceSwitcher(page);await page.locator('#role-dialog [data-role="boat"]').click();
+  await page.locator('.hl-role-dashboard[data-role="boat"] [data-action-label="المستندات والتراخيص"]').click();
+  const crewCard=page.locator('#hl-marine-documents [data-boat-crew="boat-crew-asset"]');
+  await expect(crewCard).toContainText('طاقم القارب');
+  await crewCard.locator('[name="email"]').fill('crew@example.invalid');
+  await crewCard.locator('[name="duty"]').selectOption('CAPTAIN');
+  await crewCard.getByRole('button',{name:'إضافة عضو طاقم'}).click();
+  await expect.poll(()=>registered).toBe(1);
+  await expect(crewCard).toContainText('DRAFT');
+  await expect(crewCard).toContainText('مسودّة فقط');
+  expect(documentUploads).toBe(0);
+  expect(crew[0].operationalReady).toBe(false);
+  for(const type of ['CREW_LICENSE','QUALIFICATION','CONTRACT']){
+    await expect(crewCard.locator('[data-crew-doc-slot="'+type+'"]')).toBeVisible();
+  }
+  const license=crewCard.locator('[data-crew-doc-slot="CREW_LICENSE"]');
+  await license.locator('summary').click();
+  await license.locator('input[type="file"]').setInputFiles({name:'captain.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nsynthetic private fixture')});
+  await license.locator('[name="referenceNumber"]').fill('CREW-QA-01');
+  await license.getByRole('button',{name:'رفع ملف الطاقم'}).click();
+  await expect.poll(()=>crewPdfUploads).toBe(1);
+  await expect(license).toContainText('captain.pdf');
+  expect(crew[0].status).toBe('DRAFT');
+  expect(crew[0].operationalReady).toBe(false);
+  expect(documentUploads).toBe(0);
+  await crewCard.locator('[data-crew-correct] select[name="duty"]').selectOption('ENGINEER');
+  await crewCard.getByRole('button',{name:'حفظ التعديل'}).click();
+  await expect.poll(()=>corrected).toBe(1);
+  await expect(crewCard).toContainText('ENGINEER');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await crewCard.getByRole('button',{name:'إزالة عضو الطاقم'}).click();
+  expect(removed).toBe(0);
+  page.once('dialog',dialog=>dialog.accept());
+  await crewCard.getByRole('button',{name:'إزالة عضو الطاقم'}).click();
+  await expect.poll(()=>removed).toBe(1);
+  await expect(crewCard).toContainText('REMOVED');
+  await expect(crewCard).toContainText('captain.pdf');
+  await expect(crewCard.locator('[data-crew-correct]')).toHaveCount(0);
+  expect(crew[0].operationalReady).toBe(false);
 });

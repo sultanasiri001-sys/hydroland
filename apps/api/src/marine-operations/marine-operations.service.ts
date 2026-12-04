@@ -70,6 +70,161 @@ export class MarineOperationsService{
    return this.createAsset(input,tx);
   });
  }
+ // F02 roster registration is separate from trip staffing. No approval or
+ // operational eligibility is conferred by these draft records.
+ private async requireBoatOwner(tx:Prisma.TransactionClient,actor:string,assetId:string,write=false){
+  if(write)await lockAccountIdentities(tx,[actor]);
+  const asset=await tx.marineAsset.findUnique({where:{id:assetId},select:{id:true,organizationId:true,status:true}});
+  if(!asset)throw new NotFoundException('Marine asset not found.');
+  const org=await tx.organization.findUnique({where:{id:asset.organizationId},select:{kind:true,status:true,ownerId:true}});
+  const [role,member]=await Promise.all([
+   tx.roleAssignment.findFirst({where:{accountId:actor,role:'BOAT_OWNER',status:'ACTIVE',account:{status:'ACTIVE'}},select:{id:true}}),
+   tx.organizationMember.findFirst({where:{organizationId:asset.organizationId,accountId:actor,status:'ACTIVE',role:'OWNER'},select:{id:true}})
+  ]);
+  if(!org||org.kind!=='MARINE_OPERATOR'||org.status!=='ACTIVE'||org.ownerId!==actor||!role||!member)
+   throw new ForbiddenException('Active marine operator owner authorization required.');
+  return asset;
+ }
+ async boatCrewMine(actor:string,assetId:string){
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   const rows=await tx.marineCrewMember.findMany({
+    where:{marineAssetId:assetId},
+    include:{account:{select:{email:true,person:{select:{firstName:true,lastName:true,phone:true}}}},documents:{select:{id:true,documentType:true,referenceNumber:true,expiresAt:true,originalName:true,mimeType:true,byteSize:true,status:true,createdAt:true,updatedAt:true,storageKey:true}}},
+    orderBy:[{createdAt:'desc'},{id:'desc'}]
+   });
+   return rows.map(({documents,account,...row})=>({...row,memberName:[account.person.firstName,account.person.lastName].filter(Boolean).join(' '),
+    memberEmail:account.email,memberPhone:account.person.phone,operationalReady:false,
+    documents:documents.map(({storageKey,...doc})=>({...doc,hasFile:Boolean(storageKey)}))}));
+  });
+ }
+ async registerBoatCrew(actor:string,assetId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew registration.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['email','duty'].includes(key)))throw new BadRequestException('Invalid crew registration fields.');
+  const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
+  const duty=typeof body.duty==='string'?body.duty.trim():'';
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||!['CAPTAIN','CREW','ENGINEER','GUIDE'].includes(duty))
+   throw new BadRequestException('A valid registered crew email and duty are required.');
+  return this.db.serializable(async tx=>{
+   await tx.$queryRaw`SELECT "id" FROM "MarineAsset" WHERE "id"::text=${assetId} FOR UPDATE`;
+   const asset=await this.requireBoatOwner(tx,actor,assetId,true);
+   if(['RETIRED','OUT_OF_SERVICE'].includes(asset.status))throw new ConflictException('Unavailable boat cannot register crew.');
+   const member=await tx.organizationMember.findFirst({where:{organizationId:asset.organizationId,status:'ACTIVE',
+    account:{email:{equals:email,mode:'insensitive'},status:'ACTIVE'}},select:{accountId:true}});
+   if(!member)throw new BadRequestException('Crew member must have an active linked account and operator membership.');
+   const existing=await tx.marineCrewMember.findUnique({where:{marineAssetId_accountId:{marineAssetId:assetId,accountId:member.accountId}}});
+   if(existing)throw new ConflictException('Crew member is already registered on this boat; use the existing record for corrections.');
+   const row=await tx.marineCrewMember.create({data:{marineAssetId:assetId,accountId:member.accountId,duty,status:'DRAFT'}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_CREATED',resource:'MarineCrewMember',resourceId:row.id,
+    metadata:{marineAssetId:assetId,organizationId:asset.organizationId,duty,status:'DRAFT',operationalReady:false}},tx);
+   return {id:row.id,marineAssetId:row.marineAssetId,duty:row.duty,status:row.status,revision:row.revision,
+    operationalReady:false,documents:[]};
+  });
+ }
+ async updateBoatCrewDraft(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew draft correction.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['duty','expectedRevision'].includes(key))||!['CAPTAIN','CREW','ENGINEER','GUIDE'].includes(String(body.duty))||
+   !Number.isInteger(body.expectedRevision)||Number(body.expectedRevision)<1)
+   throw new BadRequestException('Current crew draft revision and valid duty are required.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status)||member.revision!==body.expectedRevision)
+    throw new ConflictException('Crew draft has changed or cannot be edited.');
+   if(member.duty===body.duty)throw new ConflictException('No draft correction was supplied.');
+   const row=await tx.marineCrewMember.update({where:{id:memberId},data:{duty:String(body.duty),status:'DRAFT',revision:{increment:1},
+    reviewNote:null,centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null}});
+   await tx.marineCrewDocument.updateMany({where:{marineCrewMemberId:memberId},data:{status:'PENDING'}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_CORRECTED',resource:'MarineCrewMember',resourceId:memberId,
+    metadata:{marineAssetId:assetId,previousDuty:member.duty,duty:row.duty,revision:row.revision}},tx);
+   return {id:row.id,revision:row.revision,duty:row.duty,status:'DRAFT' as const,operationalReady:false};
+  });
+ }
+ async removeBoatCrewDraft(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input as Record<string,unknown>).some(key=>key!=='expectedRevision')||
+    !Number.isInteger((input as Record<string,unknown>).expectedRevision))
+   throw new BadRequestException('Current crew draft revision is required.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status)||member.revision!==(input as Record<string,unknown>).expectedRevision)
+    throw new ConflictException('Only a current unapproved crew draft can be removed by its owner.');
+   const assignments=await tx.crewAssignment.count({where:{accountId:member.accountId,trip:{marineAssetId:assetId},
+    status:{in:['WAITLISTED','PROPOSED','PENDING','ACCEPTED']}}});
+   if(assignments)throw new ConflictException('Active trip assignments must be resolved first.');
+   const row=await tx.marineCrewMember.update({where:{id:memberId},data:{status:'REMOVED',removedAt:new Date(),revision:{increment:1}}});
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DRAFT_REMOVED',resource:'MarineCrewMember',resourceId:memberId,
+    metadata:{marineAssetId:assetId,previousStatus:member.status,preservedDocuments:true,revision:row.revision}},tx);
+   return {id:row.id,status:'REMOVED' as const,revision:row.revision,preservedHistory:true,operationalReady:false};
+  });
+ }
+ async addBoatCrewDocument(actor:string,assetId:string,memberId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid crew document.');
+  const body=input as Record<string,unknown>;
+  if(Object.keys(body).some(key=>!['documentType','referenceNumber','expiresAt','originalName','mimeType','base64'].includes(key)))
+   throw new BadRequestException('Invalid crew document fields.');
+  const documentType=typeof body.documentType==='string'?body.documentType:'';
+  if(!['CREW_LICENSE','QUALIFICATION','CONTRACT'].includes(documentType))
+   throw new BadRequestException('Unsupported crew document type.');
+  if(typeof body.base64!=='string'||typeof body.originalName!=='string'||body.mimeType!=='application/pdf')
+   throw new BadRequestException('A PDF document is required.');
+  if(typeof body.referenceNumber!=='undefined'&&(typeof body.referenceNumber!=='string'||body.referenceNumber.length>120))
+   throw new BadRequestException('Invalid document reference.');
+  if(typeof body.expiresAt!=='undefined'&&typeof body.expiresAt!=='string')
+   throw new BadRequestException('Invalid document expiry.');
+  const expiresAt=this.parseExpiry(body.expiresAt as string|undefined);
+  // Never accept account, status, reviewer or storage identity from the client.
+  await this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId,true);
+   const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:assetId},select:{status:true}});
+   if(!member||!['DRAFT','RETURNED'].includes(member.status))throw new ConflictException('Crew documents cannot be modified at this stage.');
+  });
+  const bytes=this.decodeDocument(body.base64);
+  const {name,type}=this.validateDocument(body.originalName,body.mimeType,bytes);
+  const sha256=createHash('sha256').update(bytes).digest('hex');
+  const storageKey=this.storage.key(actor,memberId,type,'marine-assets');
+  await this.storage.put(storageKey,bytes,type);
+  try{
+   return await this.db.serializable(async tx=>{
+    const asset=await this.requireBoatOwner(tx,actor,assetId,true);
+    await tx.$queryRaw`SELECT "id" FROM "MarineCrewMember" WHERE "id"=${memberId} FOR UPDATE`;
+    const member=await tx.marineCrewMember.findFirst({where:{id:memberId,marineAssetId:asset.id}});
+    if(!member||!['DRAFT','RETURNED'].includes(member.status))throw new ConflictException('Crew review state changed.');
+    const row=await tx.marineCrewDocument.create({data:{marineCrewMemberId:memberId,documentType,referenceNumber:typeof body.referenceNumber==='string'?body.referenceNumber.trim()||null:null,
+     expiresAt,storageKey,originalName:name,mimeType:type,byteSize:bytes.length,sha256,status:'PENDING'}});
+    await tx.marineCrewMember.update({where:{id:memberId},data:{status:'DRAFT',reviewNote:null,centerReviewedBy:null,operationsReviewedBy:null,platformReviewedBy:null,approvedAt:null,revision:{increment:1}}});
+    await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DOCUMENT_UPLOADED',resource:'MarineCrewDocument',resourceId:row.id,
+     metadata:{marineAssetId:assetId,marineCrewMemberId:memberId,documentType,sha256}},tx);
+    return {id:row.id,documentType,referenceNumber:row.referenceNumber,expiresAt:row.expiresAt,originalName:name,mimeType:type,
+     byteSize:bytes.length,status:'PENDING',hasFile:true,operationalReady:false};
+   });
+  }catch(error){
+   const persisted=await this.db.marineCrewDocument.findFirst({where:{storageKey},select:{id:true}}).catch(()=>({id:'unknown'}));
+   if(!persisted)await this.storage.delete(storageKey);
+   throw error;
+  }
+ }
+ async boatCrewDocumentAccess(actor:string,assetId:string,memberId:string,documentId:string){
+  const doc=await this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   return tx.marineCrewDocument.findFirst({where:{id:documentId,marineCrewMemberId:memberId,marineCrewMember:{marineAssetId:assetId}},select:{storageKey:true}});
+  });
+  if(!doc?.storageKey||!await this.storage.exists(doc.storageKey))throw new NotFoundException('Crew document not found.');
+  return this.db.serializable(async tx=>{
+   await this.requireBoatOwner(tx,actor,assetId);
+   const current=await tx.marineCrewDocument.findFirst({where:{id:documentId,marineCrewMemberId:memberId,storageKey:doc.storageKey,
+    marineCrewMember:{marineAssetId:assetId}},select:{id:true}});
+   if(!current)throw new ConflictException('Crew document changed.');
+   const access=this.storage.signedGet(doc.storageKey!,300);
+   await this.audit.record({actorId:actor,action:'MARINE_BOAT_CREW_DOCUMENT_ACCESSED',resource:'MarineCrewDocument',resourceId:documentId,
+    metadata:{marineAssetId:assetId,marineCrewMemberId:memberId,expiresAt:access.expiresAt}},tx);
+   return access;
+  });
+ }
  async listMine(accountId:string){
   const memberships=await this.db.organizationMember.findMany({where:{accountId,status:'ACTIVE',account:{status:'ACTIVE'},organization:{status:'ACTIVE',kind:{in:['DIVE_CENTER','MARINE_OPERATOR']}}},select:{organizationId:true}});
   const ids=memberships.map(x=>x.organizationId);if(!ids.length)return[];
