@@ -531,7 +531,29 @@ test('a disjoint latest page keeps the expanded history until the reader chooses
 
 
 for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page},testInfo)=>{
+  // Observe the actual deferred profile initialization, including its promise.
+  // Preserve its callback, delay and events; a currently idle request counter
+  // cannot prove that this scheduled load has finished.
+  await page.addInitScript(()=>{
+    const schedule=window.setTimeout;
+    const startup={scheduled:0,finished:0,failed:0};
+    window.__denialProfileStartup=startup;
+    window.setTimeout=function(callback,delay,...args){
+      const profileStartup=typeof callback==='function'&&callback.name==='load'&&delay===500&&
+        /hydroland-profile-data\.js(?:[?:]|\b)/.test(new Error().stack||'');
+      if(!profileStartup)return schedule.call(window,callback,delay,...args);
+      startup.scheduled++;
+      return schedule.call(window,async function(...values){
+        try{return await callback.apply(this,values)}
+        catch(error){startup.failed++;throw error}
+        finally{startup.finished++}
+      },delay,...args);
+    };
+  });
   const {dialog,select,control}=await historyFixture(page);
+  await page.waitForFunction(()=>window.__denialProfileStartup?.scheduled===1&&window.__denialProfileStartup.finished===1);
+  expect(await page.evaluate(()=>window.__denialProfileStartup.failed)).toBe(0);
+  await page.waitForFunction(()=>window.__historyPending===0);
   await select('history-a');
   await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
   await page.waitForFunction(()=>window.__historyPending===0);
@@ -539,6 +561,7 @@ for(const denial of [403,404])test('thread denial fences a pending stale list re
   // Record only synthetic request kinds, event names and source line numbers.
   await page.evaluate(()=>{
     const trace=[];
+    let requestId=0;
     window.__denialListTrace=trace;
     for(const event of ['visibilitychange','hydroland:profile-data-ready','hydroland:auth-changed']){
       document.addEventListener(event,()=>trace.push({kind:event,ms:Math.round(performance.now())}),true);
@@ -550,54 +573,91 @@ for(const denial of [403,404])test('thread denial fences a pending stale list re
           const match=line.match(/hydroland-messages\.js(?:\?[^:\s]*)?:(\d+):(\d+)/);
           return match?[match[1]+':'+match[2]]:[];
         });
-        trace.push({kind:'list',ms:Math.round(performance.now()),frames});
+        const entry={kind:'list',id:++requestId,ms:Math.round(performance.now()),frames,consumed:false};
+        trace.push(entry);
+        return fetch.call(this,path,...args).then(response=>{
+          entry.status=response.status;
+          const read=response.json.bind(response);
+          response.json=async()=>{try{return await read()}finally{entry.consumed=true}};
+          return response;
+        });
       }
       return fetch.call(this,path,...args);
     };
   });
   const gate=deferred();
-  let started=0;
+  let phase='before-denial';
+  const listRequests=[];
+  let pendingAtDenial;
   const listPattern=/\/api\/v1\/messages\/conversations$/;
   const delayedList=async route=>{
-    started++;
+    const request={id:listRequests.length+1,phase,status:phase==='before-denial'?200:503,done:deferred(),fulfilled:false};
+    listRequests.push(request);
     const stale=[
       {id:'history-a',title:'Long conversation',participants:[],latestMessage:{kind:'TEXT',body:'STALE PRIVATE PREVIEW'}},
       {id:'history-b',title:'Other conversation',participants:[]}
     ];
-    await gate.promise;
-    return json(route,stale);
+    if(request.phase==='before-denial')await gate.promise;
+    await json(route,request.phase==='before-denial'?stale:{message:'List temporarily unavailable'},request.status);
+    request.fulfilled=true;request.done.resolve();
   };
   await page.route(listPattern,delayedList);
-  await page.evaluate(()=>{
-    window.__denialListTrace.push({kind:'explicit reload',ms:Math.round(performance.now())});
-    window.staleListDone=window.HydrolandMessages.reload();
-  });
   try{
-    await expect.poll(()=>started).toBe(1);
-  }catch(error){
-    const events=await page.evaluate(()=>window.__denialListTrace);
-    const evidence=JSON.stringify({denial,observedRequests:started,events});
-    console.log('Denial list refresh origins:',evidence);
-    await testInfo.attach('denial-list-refresh-origins',{body:evidence,contentType:'application/json'});
-    throw error;
+    await page.evaluate(()=>{
+      window.__denialListTrace.push({kind:'explicit reload',ms:Math.round(performance.now())});
+      window.staleListDone=window.HydrolandMessages.reload();
+      // Profile hydration legitimately refreshes the list too. Exercise that
+      // overlap deliberately, including any additional startup refreshes.
+      document.dispatchEvent(new CustomEvent('hydroland:profile-data-ready'));
+    });
+    await expect.poll(()=>listRequests.filter(request=>request.phase==='before-denial').length).toBeGreaterThanOrEqual(2);
+    pendingAtDenial={
+      routeIds:listRequests.map(request=>request.id),
+      clientIds:await page.evaluate(()=>window.__denialListTrace.filter(entry=>entry.kind==='list').map(entry=>entry.id)),
+    };
+    expect(pendingAtDenial.routeIds.length).toBe(pendingAtDenial.clientIds.length);
+    const threadPattern=/\/api\/v1\/messages\/conversations\/history-a$/;
+    const deniedThread=route=>{phase='after-denial';return json(route,{message:'Conversation unavailable'},denial)};
+    await page.route(threadPattern,deniedThread);
+    await select('history-a');
+    await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+    await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+    gate.resolve();
+    await Promise.all(listRequests.filter(request=>request.phase==='before-denial').map(request=>request.done.promise));
+    await page.evaluate(()=>window.staleListDone);
+    await page.waitForFunction(()=>window.__historyPending===0&&window.__denialListTrace.filter(entry=>entry.kind==='list').every(entry=>entry.consumed));
+    await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+    await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+    // A later list request increments listRevision even if it returns503 and
+    // could hide a missing thread-denial fence. At this checkpoint every old
+    // body is consumed, and no newer list may have helped enforce these checks.
+    const consumed=await page.evaluate(()=>window.__denialListTrace.filter(entry=>entry.kind==='list').map(entry=>({id:entry.id,consumed:entry.consumed})));
+    expect(consumed.map(entry=>entry.id)).toEqual(pendingAtDenial.clientIds);
+    expect(consumed.every(entry=>entry.consumed)).toBe(true);
+    expect(listRequests.map(request=>request.id)).toEqual(pendingAtDenial.routeIds);
+    expect(listRequests.every(request=>request.phase==='before-denial'&&request.fulfilled)).toBe(true);
+    // A newly authorized 200 could legitimately restore access. Keep later
+    // refreshes transient until the explicit recovery phase below instead.
+    await page.evaluate(()=>window.HydrolandMessages.refreshIndicators());
+    const laterRequests=listRequests.filter(request=>request.phase==='after-denial');
+    expect(laterRequests.length).toBeGreaterThanOrEqual(1);
+    expect(laterRequests.every(request=>request.status===503&&request.fulfilled)).toBe(true);
+    await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
+    await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
+    await page.unroute(listPattern,delayedList);
+    await page.unroute(threadPattern,deniedThread);
+    await page.evaluate(()=>window.HydrolandMessages.reload());
+    await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
+    await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
+  }finally{
+    gate.resolve();
+    const events=await page.evaluate(()=>window.__denialListTrace).catch(()=>[]);
+    const initialization=await page.evaluate(()=>window.__denialProfileStartup).catch(()=>null);
+    const requests=listRequests.map(({id,phase,status,fulfilled})=>({id,phase,status,fulfilled}));
+    await testInfo.attach('denial-list-refresh-origins',{body:JSON.stringify({denial,initialization,pendingAtDenial,requests,events}),contentType:'application/json'});
   }
-  const threadPattern=/\/api\/v1\/messages\/conversations\/history-a$/;
-  const deniedThread=route=>json(route,{message:'Conversation unavailable'},denial);
-  await page.route(threadPattern,deniedThread);
-  await select('history-a');
-  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
-  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
-  await expect(dialog.locator('[data-conversation-id="history-b"]')).toBeVisible();
-  gate.resolve();
-  await page.evaluate(()=>window.staleListDone);
-  await expect(dialog.locator('[data-conversation-id="history-a"]')).toHaveCount(0);
-  await expect(dialog.locator('[data-conversation-items]')).not.toContainText('STALE PRIVATE PREVIEW');
-  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
-  await page.unroute(listPattern,delayedList);
-  await page.unroute(threadPattern,deniedThread);
-  await page.evaluate(()=>window.HydrolandMessages.reload());
-  await expect(dialog.locator('[data-conversation-id="history-a"]')).toContainText('History message 401');
-  await expect(dialog.locator('[data-message-id]')).toHaveCount(0);
 });
 
 
