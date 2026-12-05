@@ -58,6 +58,54 @@ jobs:
           npm run validate:lint -w @hydroland/api
           npm run lint -w @hydroland/api
       - run: npm --workspace @hydroland/api run db:generate
+      - name: Prepare the pinned pre-Purple3 Prisma client for compatibility checks
+        run: |
+          git fetch --no-tags --depth=1 origin 4ead1d9bd7a13e6c3415a3f6c12dafaefc937557
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+          import { join, resolve } from 'node:path';
+          const prior = '4ead1d9bd7a13e6c3415a3f6c12dafaefc937557';
+          const source = execFileSync('git', ['show', prior + ':apps/api/prisma/schema.prisma'], { encoding: 'utf8' });
+          assert.equal(createHash('sha256').update(source).digest('hex'), '11f53016920298956d1e1fa6125e13d27418e1e798a89d1a9bf45c79b1e1aa16');
+          const root = mkdtempSync(join(resolve('node_modules'), '.purple3-prior-'));
+          const schemaFile = join(root, 'schema.prisma');
+          const clientDir = join(root, 'client');
+          const marker = '  provider = "prisma-client-js"\n';
+          assert.equal(source.split(marker).length, 2);
+          writeFileSync(schemaFile, source.replace(marker, marker + '  output = ' + JSON.stringify(clientDir) + '\n'));
+          execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'generate', '--schema', schemaFile], { stdio: 'inherit' });
+          appendFileSync(process.env.GITHUB_ENV, 'F02_CREW_PRIOR_SCHEMA_FILE=' + schemaFile + '\nF02_CREW_PRIOR_CLIENT_DIR=' + clientDir + '\n');
+          NODE
+      - name: Crew registry upgrade and prior-client compatibility on PostgreSQL 18
+        env:
+          CI: 'true'
+          NODE_ENV: test
+          DATABASE_URL: postgresql://hydroland:hydroland@127.0.0.1:5433/f02_crew_migration_test_ci
+          F02_CREW_MIGRATION_CONFIRM: ISOLATED_LOOPBACK_DATABASE
+        run: |
+          psql postgresql://hydroland:hydroland@127.0.0.1:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE f02_crew_migration_test_ci'
+          F02_CREW_MIGRATION_RESULT_FILE="$RUNNER_TEMP/purple3-crew-migration.json" node apps/api/scripts/marine-crew-registry-migration-db-checks.mjs
+      - name: Prisma contracts against historical financial SQL on PostgreSQL 18
+        env:
+          CI: 'true'
+          NODE_ENV: test
+          DATABASE_URL: postgresql://hydroland:hydroland@127.0.0.1:5433/purple3_finance_contract_test_ci
+          PURPLE3_FINANCE_CONTRACT_CONFIRM: ISOLATED_LOOPBACK_DATABASE
+        run: |
+          psql postgresql://hydroland:hydroland@127.0.0.1:5433/hydroland -v ON_ERROR_STOP=1 -c 'CREATE DATABASE purple3_finance_contract_test_ci'
+          PURPLE3_FINANCE_CONTRACT_RESULT_FILE="$RUNNER_TEMP/purple3-finance-contract.json" node apps/api/scripts/purple3-prisma-historical-contract-db-e2e.mjs
+      - name: Retain Purple3 isolated migration and contract receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: purple3-data-contracts
+          path: |
+            ${{ runner.temp }}/purple3-crew-migration.json
+            ${{ runner.temp }}/purple3-finance-contract.json
+          if-no-files-found: warn
       - name: Verify readiness through isolated PostgreSQL transport failure
         env:
           HYDROLAND_READINESS_DISPOSABLE_LOOPBACK_DB: '1'
