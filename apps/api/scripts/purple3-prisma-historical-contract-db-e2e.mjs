@@ -96,7 +96,7 @@ try {
   assert.equal(loaded.length, 3);
   assert.equal(loaded.filter(row => row.payment === null).length, 2);
   assert.equal(loaded.find(row => row.id === invoiceId).payment.id, paymentId);
-  pass('generated Prisma creates and reads multiple deferred invoices with a null optional relation while preserving a paid link');
+  pass('generated Prisma creates and reads multiple deferred invoices with a null optional relation while preserving a recorded payment link');
 
   phase = 'invoice-unique-and-foreign-key-protection';
   await assert.rejects(
@@ -164,7 +164,7 @@ try {
       const [remaining] = await root.$queryRaw`SELECT to_regnamespace(${schema})::text AS name`;
       assert.equal(remaining.name, null, 'The disposable fixture schema must be removed.');
       result.cleanup = { status: 'PASS', schemaAbsent: true };
-    } else result.cleanup = { status: 'NOT_CREATED', schemaAbsent: true };
+    } else result.cleanup = { status: 'NOT_CREATED', createdByTest: false };
   } catch (error) {
     result.cleanup = { status: 'FAIL', failure: failure(error, 'cleanup') };
     process.exitCode = 1;

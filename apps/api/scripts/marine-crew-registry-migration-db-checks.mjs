@@ -198,9 +198,9 @@ try {
         await rejectsSql(() => insertDocument(randomUUID(), 'absent-crew', null), '23503', label + ': orphan document is rejected');
         await rejectsSql(() => insertMember(randomUUID(), assetIds[0], accountIds[0]), '23505', label + ': duplicate boat/account membership is rejected');
         await rejectsSql(() => insertDocument(randomUUID(), rawMember, 'synthetic-private-key.pdf'), '23505', label + ': duplicate private storage key is rejected');
-        await rejectsSql(() => db.$executeRawUnsafe(`DELETE FROM "MarineAsset" WHERE "id"=$1::${assetType}`, assetIds[0]), '23503', label + ': referenced boat is retained');
-        await rejectsSql(() => db.$executeRawUnsafe(`DELETE FROM "Account" WHERE "id"=$1::${accountType}`, accountIds[0]), '23503', label + ': referenced account is retained');
-        await rejectsSql(() => db.$executeRawUnsafe('DELETE FROM "MarineCrewMember" WHERE "id"=$1', member.id), '23503', label + ': documented crew record is retained');
+        await rejectsSql(() => db.$executeRawUnsafe(`DELETE FROM "MarineAsset" WHERE "id"=$1::${assetType}`, assetIds[0]), '23001', label + ': referenced boat is retained');
+        await rejectsSql(() => db.$executeRawUnsafe(`DELETE FROM "Account" WHERE "id"=$1::${accountType}`, accountIds[0]), '23001', label + ': referenced account is retained');
+        await rejectsSql(() => db.$executeRawUnsafe('DELETE FROM "MarineCrewMember" WHERE "id"=$1', member.id), '23001', label + ': documented crew record is retained');
         await assert.rejects(db.$transaction(async tx => {
           await tx.marineCrewMember.update({where: {id: member.id}, data: {duty: 'ROLLED_BACK_SYNTHETIC_CHANGE'}});
           throw new Error('F02_SYNTHETIC_TRANSACTION_ROLLBACK');

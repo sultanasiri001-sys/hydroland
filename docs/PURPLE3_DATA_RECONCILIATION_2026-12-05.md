@@ -40,6 +40,17 @@ ledger alone are not proof that every SQL-only default or constraint expression
 is semantically identical. SQL extensions remain part of the canonical data
 contract alongside Prisma.
 
+A targeted inspection at 08:11:31.095Z verified 27 source-defined columns,
+12 named indexes and three foreign keys across EquipmentInspection,
+TripOperationalLocation and TripWeatherReview, with no differences. All 64
+Prisma enum types existed. TrainingEnrollmentStatus retains the legacy ENROLLED
+label and its historical ordering because the reconciliation migration adds
+PENDING and SUSPENDED without removing earlier labels. A separate read-only
+snapshot at 08:18:18.881Z confirmed the current default is PENDING, with one
+COMPLETED enrollment and zero ENROLLED rows. This historical enum superset does
+not require changing current application statuses or reordering the live type.
+No broader SQL-only contract equivalence is claimed.
+
 ## Current template catalog
 
 At 07:59:02.897Z, the existing internal organization had **192 of 192** current
@@ -95,7 +106,7 @@ remain present.
 
 **purple3-prisma-historical-contract-db-e2e.mjs** applies three immutable
 historical financial SQL files to a synthetic fixture. It tests deferred invoices
-with a null optional payment relation, preserved paid invoices, uniqueness and
+with a null optional payment relation, preserved recorded payment links, uniqueness and
 foreign keys, default Prisma reads of nullable handovers, and read/write mapping
 to the actual requestedAt column.
 
