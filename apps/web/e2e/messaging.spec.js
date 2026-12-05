@@ -95,13 +95,55 @@ async function historyFixture(page,{audioActive=true,deferIndicatorRefresh=false
     if(id==='history-a'&&control.indicatorGate&&control.conversationRequests.filter(value=>value===id).length>1)await control.indicatorGate.promise;
     return json(route,{...summary(id),...pageFor(id==='history-a'?messages:[message(900,'history-b')])});
   });
+  // Observe the actual deferred profile initialization, including its promise.
+  // Preserve its callback, delay and events; a currently idle request counter
+  // cannot prove that this scheduled load has finished.
+  await page.addInitScript(()=>{
+    const schedule=window.setTimeout;
+    const startup={scheduled:0,finished:0,failed:0};
+    window.__historyProfileStartup=startup;
+    window.setTimeout=function(callback,delay,...args){
+      const profileStartup=typeof callback==='function'&&callback.name==='load'&&delay===500&&
+        /hydroland-profile-data\.js(?:[?:]|\b)/.test(new Error().stack||'');
+      if(!profileStartup)return schedule.call(window,callback,delay,...args);
+      startup.scheduled++;
+      return schedule.call(window,async function(...values){
+        try{return await callback.apply(this,values)}
+        catch(error){startup.failed++;throw error}
+        finally{startup.finished++}
+      },delay,...args);
+    };
+  });
   await page.goto('/',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>Boolean(window.HydrolandMessages&&window.HydrolandAuth&&window.HydrolandProfile));
+  // Install before auth/profile events. Track the JSON consumers this fixture
+  // waits for; unrelated panels may reject a Response without reading its body,
+  // and private audio playback consumes a blob instead of JSON.
+  await page.evaluate(()=>{
+    window.__historyPending=0;
+    const original=window.HydrolandAuth.authorizedFetch;
+    window.HydrolandAuth.authorizedFetch=async(path,...args)=>{
+      const privateAudio=String(args[0]?.method||'GET').toUpperCase()==='GET'&&/\/audio(?:\?|$)/.test(path);
+      const tracked=!privateAudio&&(['/me','/credentials','/me/diver-profile','/community/audio-policy'].includes(path)||/^\/messages\/conversations(?:\/|\?|$)/.test(path));
+      if(!tracked)return original(path,...args);
+      window.__historyPending++;
+      let pending=true;
+      const settle=()=>{if(pending){pending=false;window.__historyPending--}};
+      try{
+        const response=await original(path,...args),read=response.json.bind(response);
+        response.json=async()=>{try{return await read()}finally{settle()}};
+        return response;
+      }catch(error){settle();throw error}
+    };
+  });
   await page.evaluate(async()=>{sessionStorage.setItem('hl-access-token','history-test-access');sessionStorage.setItem('hl-refresh-token','history-test-refresh');window.HydrolandAuth.syncAuthUi();document.dispatchEvent(new CustomEvent('hydroland:auth-changed'));await window.HydrolandProfile.load()});
-  await page.evaluate(()=>{window.__historyPending=0;const original=window.HydrolandAuth.authorizedFetch;window.HydrolandAuth.authorizedFetch=async(...args)=>{window.__historyPending++;try{const response=await original(...args),read=response.json.bind(response);response.json=async()=>{try{return await read()}finally{window.__historyPending--}};return response}catch(error){window.__historyPending--;throw error}}});
+  await page.waitForFunction(()=>window.__historyProfileStartup?.scheduled===1&&window.__historyProfileStartup.finished===1);
+  expect(await page.evaluate(()=>window.__historyProfileStartup.failed)).toBe(0);
+  await page.waitForFunction(()=>window.__historyPending===0);
   await page.locator('#top-messages').click();
   const dialog=page.locator('#hl-messages-dialog');
   await expect(dialog.locator('[data-conversation-id="history-a"]')).toBeVisible();
+  await page.waitForFunction(()=>window.__historyPending===0);
   const select=async id=>dialog.locator(`[data-conversation-id="${id}"]`).click();
   return{control,dialog,select};
 }
@@ -531,29 +573,7 @@ test('a disjoint latest page keeps the expanded history until the reader chooses
 
 
 for(const denial of [403,404])test('thread denial fences a pending stale list response ('+denial+')',async({page},testInfo)=>{
-  // Observe the actual deferred profile initialization, including its promise.
-  // Preserve its callback, delay and events; a currently idle request counter
-  // cannot prove that this scheduled load has finished.
-  await page.addInitScript(()=>{
-    const schedule=window.setTimeout;
-    const startup={scheduled:0,finished:0,failed:0};
-    window.__denialProfileStartup=startup;
-    window.setTimeout=function(callback,delay,...args){
-      const profileStartup=typeof callback==='function'&&callback.name==='load'&&delay===500&&
-        /hydroland-profile-data\.js(?:[?:]|\b)/.test(new Error().stack||'');
-      if(!profileStartup)return schedule.call(window,callback,delay,...args);
-      startup.scheduled++;
-      return schedule.call(window,async function(...values){
-        try{return await callback.apply(this,values)}
-        catch(error){startup.failed++;throw error}
-        finally{startup.finished++}
-      },delay,...args);
-    };
-  });
   const {dialog,select,control}=await historyFixture(page);
-  await page.waitForFunction(()=>window.__denialProfileStartup?.scheduled===1&&window.__denialProfileStartup.finished===1);
-  expect(await page.evaluate(()=>window.__denialProfileStartup.failed)).toBe(0);
-  await page.waitForFunction(()=>window.__historyPending===0);
   await select('history-a');
   await expect.poll(()=>control.conversationRequests.length).toBeGreaterThanOrEqual(2);
   await page.waitForFunction(()=>window.__historyPending===0);
@@ -654,7 +674,7 @@ for(const denial of [403,404])test('thread denial fences a pending stale list re
   }finally{
     gate.resolve();
     const events=await page.evaluate(()=>window.__denialListTrace).catch(()=>[]);
-    const initialization=await page.evaluate(()=>window.__denialProfileStartup).catch(()=>null);
+    const initialization=await page.evaluate(()=>window.__historyProfileStartup).catch(()=>null);
     const requests=listRequests.map(({id,phase,status,fulfilled})=>({id,phase,status,fulfilled}));
     await testInfo.attach('denial-list-refresh-origins',{body:JSON.stringify({denial,initialization,pendingAtDenial,requests,events}),contentType:'application/json'});
   }
