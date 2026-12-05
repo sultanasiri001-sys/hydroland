@@ -51,11 +51,18 @@ jobs:
       - name: A06 provider monitoring and OIDC contracts
         run: node --experimental-strip-types --test apps/api/scripts/a06-github-actions-oidc.test.mjs scripts/a06-provider-watch.test.mjs scripts/a06-monitor-liveness.test.mjs
       - run: npm ci --workspace=@hydroland/api --workspace=@hydroland/web --include-workspace-root=true
+      - name: Verify bounded readiness and recovery over HTTP
+        run: node --test apps/api/scripts/health-release-contract.test.cjs
       - name: Verify API correctness lint toolchain and source
         run: |
           npm run validate:lint -w @hydroland/api
           npm run lint -w @hydroland/api
       - run: npm --workspace @hydroland/api run db:generate
+      - name: Verify readiness through isolated PostgreSQL transport failure
+        env:
+          HYDROLAND_READINESS_DISPOSABLE_LOOPBACK_DB: '1'
+          RENDER_GIT_COMMIT: ${{ github.sha }}
+        run: node apps/api/scripts/health-readiness-db-http.cjs
       - name: Production recovery refuses absent and empty migration history
         env:
           RECOVERY_HISTORY_CHECK_CONFIRM: NEW_LOOPBACK_DATABASES_ONLY
