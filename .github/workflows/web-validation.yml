@@ -46,6 +46,12 @@ jobs:
         run: npm run test:e2e -w @hydroland/web -- center-scoped-search.spec.js --reporter=dot,json --output=test-results-center-scoped-search
       - name: Verify center scoped search execution evidence
         run: node scripts/web-browser-evidence.mjs verify artifacts/browser-validation/center-scoped-search.json artifacts/browser-validation/source-receipt.json center-scoped-search.spec.js 4
+      - name: Messaging denial and concurrent profile refresh acceptance
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/artifacts/browser-validation/messaging-denial-concurrency.json
+        run: npm run test:e2e -w @hydroland/web -- messaging.spec.js --grep "thread denial fences a pending stale list response" --reporter=dot,json --output=test-results-messaging-denial-concurrency
+      - name: Verify messaging denial execution evidence
+        run: node scripts/web-browser-evidence.mjs verify artifacts/browser-validation/messaging-denial-concurrency.json artifacts/browser-validation/source-receipt.json messaging.spec.js 2
       - name: Browser E2E
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/artifacts/browser-validation/browser-e2e.json
