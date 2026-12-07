@@ -6,8 +6,18 @@ artifact_dir="$PWD/apps/mobile/native-artifacts/$platform"
 mkdir -p "$artifact_dir"
 node apps/mobile/scripts/product-native-fixture.mjs > "$artifact_dir/synthetic-http-fixture.txt" 2>&1 &
 fixture_pid=$!
+native_ui_started=0
 cleanup() {
   local status=$?
+  trap - EXIT
+  if [ "$platform" = ios ] && [ "$status" -ne 0 ] && [ "$native_ui_started" = 1 ] &&
+     grep -Fq 'LocalXCTestInstaller$IOSDriverTimeoutException' "$artifact_dir/maestro-cli.txt"; then
+    # Failure-only metadata; collector failures cannot replace the test exit status.
+    python3 apps/mobile/scripts/ios-bootstrap-diagnostics.py \
+      --output "$artifact_dir/ios-bootstrap-diagnostics.json" \
+      --cli "$artifact_dir/maestro-cli.txt" --simulator "$simulator" \
+      --temporary-root "${TMPDIR:-/tmp}" --exit-status "$status" || true
+  fi
   if [ "$platform" = android ]; then
     adb logcat -d -v threadtime -s 'ReactNativeJS:V' 'AndroidRuntime:E' > "$artifact_dir/native-runtime.txt" 2>&1 || true
   fi
@@ -37,6 +47,7 @@ if [ "$platform" = ios ]; then
   # Keep driver startup diagnostics, which precede the first per-flow log.
   device=(--verbose --device "$simulator")
 fi
+native_ui_started=1
 maestro "${device[@]}" test --format junit --output "$artifact_dir/junit.xml" \
   --test-output-dir "$artifact_dir/maestro" --debug-output "$artifact_dir/maestro" apps/mobile/.maestro \
   2>&1 | tee "$artifact_dir/maestro-cli.txt"
