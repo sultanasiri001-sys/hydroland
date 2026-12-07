@@ -16,6 +16,8 @@ export class MarineOperationsController{
  @Patch('trips/:tripId') updateTrip(@Req()req:{auth:{accountId:string}},@Param('tripId')tripId:string,@Body()body:Record<string,unknown>){return this.trips.save(req.auth.accountId,body,tripId)}
  @Get('assets/mine') mine(@Req()req:{auth:{accountId:string}}){return this.marine.listMine(req.auth.accountId)}
  @Post('assets') create(@Req()req:{auth:{accountId:string}},@Body()body:{organizationId:string;name:string;assetType:MarineAssetType;registrationNumber?:string;hullNumber?:string;passengerCapacity?:number}){return this.marine.createOwnedAsset(req.auth.accountId,body)}
+ @Header('Cache-Control','private, no-store')
+ @Patch('assets/:assetId') editAsset(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string,@Body()body:unknown){return this.marine.editOwnedAsset(req.auth.accountId,assetId,body)}
  @Post('assets/:assetId/documents') addDocument(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string,@Body()body:{documentType:string;referenceNumber?:string;expiresAt?:string;originalName?:string;mimeType?:string;base64?:string}){return this.marine.addDocument(req.auth.accountId,assetId,body)}
  @Get('assets/:assetId/documents/:documentId/access') documentAccess(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string,@Param('documentId')documentId:string){return this.marine.documentAccess(req.auth.accountId,assetId,documentId)}
  @Patch('assets/:assetId/documents/:documentId') updateDocument(@Req()req:{auth:{accountId:string}},@Param('assetId')assetId:string,@Param('documentId')documentId:string,@Body()body:{referenceNumber?:string;expiresAt?:string}){return this.marine.updateDocument(req.auth.accountId,assetId,documentId,body)}

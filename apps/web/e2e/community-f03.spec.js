@@ -4,7 +4,7 @@ const sourceHash='synthetic-source-hash-not-an-input';
 async function fixture(page,{active=true,admin=false,joined=false,incoming=false}={}){
  const profile={id:admin?'owner-fixture':'member-fixture',email:'synthetic@example.invalid',status:'ACTIVE',person:{firstName:'Synthetic',lastName:'Person'},roleAssignments:admin?[{role:'ADMIN',status:'ACTIVE'}]:[]};
  const p={id:'program-1',documentReference:'SYNTHETIC-F03-1',version:3,sourceHash,titleAr:'برنامج اصطناعي للساحل والتعلم',titleEn:'Synthetic coast and learning program',contentAr:'محتوى تجريبي للأكاديمية والبيئة والتطوع دون اعتماد حقيقي.',contentEn:'Synthetic academy, environment and volunteering content without real approval.',consentAr:'أوافق على المشاركة وعرض الاسم المستعار والمنطقة ضمن البرنامج فقط.',consentEn:'I consent to participation and showing my alias and broad area only within the program.',privacyAr:'لا يظهر البريد أو الهاتف ولا تبدأ محادثة تلقائيًا؛ يمكن الانسحاب.',privacyEn:'Email and phone are hidden, no conversation starts automatically and withdrawal remains available.',safetyAr:'المطابقة تنسيق فقط؛ الغوص والتدريب يحتاجان مساراتهما المعتمدة.',safetyEn:'Matching is coordination only; diving and training retain their authorized workflows.',academy:true,environment:true,volunteering:true,buddyMatching:true,events:[]};
- const c={profile,program:p,active,joined,incoming,requests:incoming?[{id:'request-in',programId:p.id,status:'PENDING',current:true,incoming:true,otherAlias:'Private invited peer',otherRegion:'Broad coast',canAccept:true,canWithdraw:true}]:[],calls:[],holdMine:null,holdCatalog:null,extraPrograms:[],clearPrivate:false,denySave:false,events:[],history:[],minutes:0,registration:{id:'registration-1',status:'REGISTERED',approvedMinutes:null,updatedAt:'2026-11-28T10:00:00.000Z',event:{title:'Synthetic volunteer activity'},account:{person:{firstName:'Volunteer'}}}};
+ const c={profile,program:p,active,joined,incoming,requests:incoming?[{id:'request-in',programId:p.id,status:'PENDING',current:true,incoming:true,otherAlias:'Private invited peer',otherRegion:'Broad coast',canAccept:true,canWithdraw:true}]:[],calls:[],holdMine:null,holdCatalog:null,extraPrograms:[],olderRequests:[],nextRequestCursor:null,clearPrivate:false,denySave:false,events:[],history:[],minutes:0,registration:{id:'registration-1',status:'REGISTERED',approvedMinutes:null,updatedAt:'2026-11-28T10:00:00.000Z',event:{title:'Synthetic volunteer activity'},account:{person:{firstName:'Volunteer'}}}};
  await page.route(/\/api\/v1\//,r=>json(r,{message:'Unmatched synthetic route'},404));
  await page.route(/\/api\/v1\/(?:dive-logs|customer-service\/cases\/mine)$/,r=>json(r,[]));
  await page.route(/\/api\/v1\/me$/,r=>json(r,c.profile));await page.route(/\/api\/v1\/credentials$/,r=>json(r,[]));await page.route(/\/api\/v1\/me\/diver-profile$/,r=>json(r,{profile:null,equipment:[]}));
@@ -12,7 +12,8 @@ async function fixture(page,{active=true,admin=false,joined=false,incoming=false
   const req=route.request(),path=new URL(req.url()).pathname.split('/community/')[1],method=req.method(),body=method==='GET'?undefined:req.postDataJSON();c.calls.push({path,method,body});
   if(path==='f03/programs'){const body={programs:c.active?[{...p,events:c.events.filter(e=>e.status==='PUBLISHED')},...c.extraPrograms]:[]};if(c.holdCatalog){const pending=c.holdCatalog;c.holdCatalog=null;await pending;}return json(route,body);}
   if(path==='f03/mine'){
-   const old={memberships:c.clearPrivate?[]:c.joined?[{id:'own-membership',programId:p.id,alias:'My synthetic alias',region:'Broad coast',state:'ACTIVE',revision:1,current:c.active}]:[],requests:c.clearPrivate?[]:structuredClone(c.requests),managedProgramIds:c.profile.roleAssignments.length?[p.id]:[]};
+   const before=new URL(req.url()).searchParams.get('beforeRequestId');
+   const old={nextRequestCursor:before||c.clearPrivate?null:c.nextRequestCursor,memberships:c.clearPrivate?[]:c.joined?[{id:'own-membership',programId:p.id,alias:'My synthetic alias',region:'Broad coast',state:'ACTIVE',revision:1,current:c.active}]:[],requests:c.clearPrivate?[]:structuredClone(before?c.olderRequests:c.requests),managedProgramIds:c.profile.roleAssignments.length?[p.id]:[]};
    if(c.holdMine){const pending=c.holdMine;c.holdMine=null;await pending;}return json(route,old);
   }
   if(path==='f03/admin/authoring')return c.profile.roleAssignments.length?json(route,{organizationId:'org-1',coordinators:[{id:'coordinator-1',label:'Named synthetic coordinator'}]}):json(route,{},403);
@@ -25,7 +26,7 @@ async function fixture(page,{active=true,admin=false,joined=false,incoming=false
   if(path==='f03/programs/program-1/membership'){if(c.denySave)return json(route,{message:'Raw internal source detail'},409);c.joined=true;return json(route,{id:'own-membership',state:'ACTIVE',revision:1})}
   if(path==='f03/programs/program-1/requests'){if(c.denySave)return json(route,{},409);c.requests=[{id:'request-out',programId:p.id,status:'PENDING',current:true,incoming:false,otherAlias:'Chosen peer alias',otherRegion:'Broad coastal area',canAccept:false,canWithdraw:true}];return json(route,{id:'request-out',status:'PENDING'},201)}
   if(path==='f03/programs/program-1/withdraw'){c.joined=false;c.requests=c.requests.map(r=>({...r,status:'WITHDRAWN',current:false,otherAlias:null,otherRegion:null,canAccept:false,canWithdraw:false}));return json(route,{state:'WITHDRAWN'},201)}
-  if(path.startsWith('f03/requests/')&&path.endsWith('/decision')){if(c.denySave)return json(route,{},409);const id=path.split('/')[2],r=c.requests.find(r=>r.id===id);r.status=body.action==='ACCEPT'?'ACCEPTED':body.action==='DECLINE'?'DECLINED':'WITHDRAWN';r.canAccept=false;if(r.status!=='ACCEPTED'){r.current=false;r.otherAlias=null;r.otherRegion=null;r.canWithdraw=false}return json(route,{id,status:r.status},201)}
+  if(path.startsWith('f03/requests/')&&path.endsWith('/decision')){if(c.denySave)return json(route,{},409);const id=path.split('/')[2],r=[...c.requests,...c.olderRequests].find(r=>r.id===id);r.status=body.action==='ACCEPT'?'ACCEPTED':body.action==='DECLINE'?'DECLINED':'WITHDRAWN';r.canAccept=false;if(r.status!=='ACCEPTED'){r.current=false;r.otherAlias=null;r.otherRegion=null;r.canWithdraw=false}return json(route,{id,status:r.status},201)}
   if(path==='policy')return json(route,{active:true,noticeAr:'سياسة مجتمع اصطناعية',noticeEn:'Synthetic community policy'});
   if(path==='posts'||path==='posts/mine'||path==='engagement-requests/mine')return json(route,[]);
   if(path==='events')return json(route,c.events.filter(e=>e.status==='PUBLISHED').map(e=>({...e,program:p})));
@@ -82,6 +83,22 @@ test('F03 invited member accepts then withdraws and peer details disappear',asyn
 
 test('F03 source suspension keeps withdrawal and removes consent actions',async({page})=>{
  const {c,root}=await fixture(page,{joined:true,incoming:true});c.active=false;c.requests=c.requests.map(r=>({...r,current:false,otherAlias:null,otherRegion:null,canAccept:false}));await page.evaluate(()=>window.HydrolandCommunityPrograms.reload());await expect(root.locator('[data-f03-form=accept]')).toHaveCount(0);await expect(root.locator('[data-f03-form=request]')).toHaveCount(0);await expect(root).not.toContainText('Private invited peer');await expect(root.locator('[data-f03-action=leave]')).toBeVisible();await root.locator('[data-f03-action=leave]').click();await expect(root.locator('[data-f03-action=leave]')).toHaveCount(0);
+});
+
+test('F03 older matching history remains withdrawable and has bilingual page navigation',async({page})=>{
+ const {c,root}=await fixture(page,{joined:true,incoming:true});c.nextRequestCursor='00000000-0000-4000-8000-000000000001';c.olderRequests=[{...c.requests[0],id:'request-older',otherAlias:'Older private peer'}];
+ await page.evaluate(()=>window.HydrolandCommunityPrograms.reload());await root.locator('[data-f03-action=older-requests]').click();
+ await expect(root.locator('[data-f03-request=request-in]')).toHaveCount(0);await expect(root.locator('[data-f03-request=request-older]')).toContainText('Older private peer');
+ expect(c.calls.filter(x=>x.path==='f03/mine')).not.toHaveLength(0);await expect(root.locator('[data-f03-action=leave]')).toBeVisible();
+ await page.evaluate(()=>window.HydrolandI18n.setLocale('en'));await expect(root.locator('[data-f03-action=refresh]').last()).toHaveText('Back to latest requests');
+ await root.locator('[data-f03-request=request-older] [data-f03-action=withdraw]').click();await expect(root.locator('[data-f03-request=request-older]')).toHaveCount(0);expect(c.olderRequests[0].status).toBe('WITHDRAWN');
+});
+
+test('F03 old history response cannot restore private details after authority changes',async({page})=>{
+ const {c,root}=await fixture(page,{joined:true,incoming:true});c.nextRequestCursor='00000000-0000-4000-8000-000000000001';c.olderRequests=[{...c.requests[0],id:'request-older',otherAlias:'Older private peer'}];await page.evaluate(()=>window.HydrolandCommunityPrograms.reload());
+ let release;c.holdMine=new Promise(resolve=>release=resolve);await root.locator('[data-f03-action=older-requests]').click();await expect.poll(()=>c.holdMine===null).toBe(true);
+ c.clearPrivate=true;c.profile.id='second-account-fixture';await page.evaluate(()=>{window.HydrolandProfileData.profile.id='second-account-fixture';document.dispatchEvent(new CustomEvent('hydroland:profile-data-ready'))});release();
+ await expect(root.locator('[data-f03-form=join]')).toBeVisible();await expect(root).not.toContainText('Older private peer');await expect(root.locator('[data-f03-action=older-requests]')).toHaveCount(0);
 });
 
 test('F03 late private response cannot restore a previous account',async({page})=>{

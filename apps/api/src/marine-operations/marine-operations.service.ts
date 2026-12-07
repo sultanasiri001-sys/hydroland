@@ -9,6 +9,7 @@ import {lockAccountIdentities} from '../admin/admin-authorization';
 import {eligibleReviewParticipant, reviewPlatform} from '../document-forms/internal-document-review.domain';
 import {marineDocumentReviewRevision} from './marine-registration.domain';
 import {marineHullNumber} from './marine-asset-identity.domain';
+import {marineAssetEditInput, marineAssetEditRevision} from './marine-asset-edit.domain';
 
 type ReviewStage = 'CENTER' | 'OPERATIONS' | 'PLATFORM';
 type DocumentInput = {documentType?:string;referenceNumber?:string;expiresAt?:string;originalName?:string;mimeType?:string;base64?:string;expectedRevision?:string};
@@ -73,7 +74,35 @@ export class MarineOperationsService{
  async listMine(accountId:string){
   const memberships=await this.db.organizationMember.findMany({where:{accountId,status:'ACTIVE',account:{status:'ACTIVE'},organization:{status:'ACTIVE',kind:{in:['DIVE_CENTER','MARINE_OPERATOR']}}},select:{organizationId:true}});
   const ids=memberships.map(x=>x.organizationId);if(!ids.length)return[];
-  const assets=await this.db.marineAsset.findMany({where:{organizationId:{in:ids}},include:{documents:{orderBy:{updatedAt:'desc'}},maintenance:{orderBy:{updatedAt:'desc'}},readiness:{orderBy:{checkedAt:'desc'},take:1}},orderBy:{updatedAt:'desc'}});return assets.map(asset=>({...asset,documents:asset.documents.map(document=>({...this.publicDocument(document),reviewRevision:marineDocumentReviewRevision(document,this.assetIdentity(asset))}))}));
+  const assets=await this.db.marineAsset.findMany({where:{organizationId:{in:ids}},include:{documents:{orderBy:{updatedAt:'desc'}},maintenance:{orderBy:{updatedAt:'desc'}},readiness:{orderBy:{checkedAt:'desc'},take:1}},orderBy:{updatedAt:'desc'}});return assets.map(asset=>({...asset,editRevision:marineAssetEditRevision(asset),documents:asset.documents.map(document=>({...this.publicDocument(document),reviewRevision:marineDocumentReviewRevision(document,this.assetIdentity(asset))}))}));
+ }
+ async editOwnedAsset(accountId:string,id:string,body:unknown){
+  const input=marineAssetEditInput(body);
+  return this.db.serializable(async tx=>{
+   await lockAccountIdentities(tx,[accountId]);
+   await tx.$queryRaw`SELECT "id" FROM "RoleAssignment" WHERE "accountId"::text=${accountId} AND "role"='BOAT_OWNER' FOR SHARE`;
+   const role=await tx.roleAssignment.findFirst({where:{accountId,role:'BOAT_OWNER',status:'ACTIVE',account:{status:'ACTIVE',emailVerifiedAt:{not:null}}},select:{id:true}});
+   if(!role)throw new ForbiddenException('MARINE_ASSET_EDIT_OWNER_REQUIRED');
+   await tx.$queryRaw`SELECT "id" FROM "MarineAsset" WHERE "id"::text=${id} FOR UPDATE`;
+   const asset=await tx.marineAsset.findUnique({where:{id},include:{documents:true}});
+   if(!asset)throw new NotFoundException('Marine asset not found.');
+   await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id"::text=${asset.organizationId} FOR SHARE`;
+   await tx.$queryRaw`SELECT "id" FROM "OrganizationMember" WHERE "organizationId"::text=${asset.organizationId} AND "accountId"::text=${accountId} FOR SHARE`;
+   const member=await this.requireMember(accountId,asset.organizationId,true,tx);
+   const organization=await tx.organization.findUniqueOrThrow({where:{id:asset.organizationId},select:{ownerId:true,kind:true}});
+   if(member.role!=='OWNER'||organization.ownerId!==accountId||organization.kind!=='MARINE_OPERATOR')throw new ForbiddenException('MARINE_ASSET_EDIT_OWNER_REQUIRED');
+   await tx.$queryRaw`SELECT "id" FROM "MarineAssetDocument" WHERE "marineAssetId"::text=${id} ORDER BY "id" FOR UPDATE`;
+   if(asset.status!=='DRAFT'||asset.calendarResourceId)throw new ConflictException('MARINE_ASSET_EDIT_DRAFT_ONLY');
+   if(marineAssetEditRevision(asset)!==input.expectedRevision)throw new ConflictException('MARINE_ASSET_EDIT_STALE_REVISION');
+   if(asset.name===input.name&&asset.assetType===input.assetType&&asset.passengerCapacity===input.passengerCapacity)throw new ConflictException('MARINE_ASSET_EDIT_NO_CHANGE');
+   const updated=await tx.marineAsset.update({where:{id},data:{name:input.name,assetType:input.assetType,passengerCapacity:input.passengerCapacity}});
+   const reviewed=asset.documents.filter(document=>['VERIFIED','OPERATIONS_PENDING','PLATFORM_PENDING','ON_HOLD'].includes(document.status));
+   await tx.marineAssetDocument.updateMany({where:{marineAssetId:id,status:{in:['VERIFIED','OPERATIONS_PENDING','PLATFORM_PENDING','ON_HOLD']}},data:{status:'PENDING',verifiedAt:null,centerApprovedBy:null,operationsRecommendedBy:null,reviewNote:null}});
+   await tx.marineReadinessSnapshot.create({data:{marineAssetId:id,status:'NOT_READY',checkedByAccountId:accountId,reasonCodes:['ASSET_METADATA_CHANGED','DOCUMENT_REVIEW_REQUIRED']}});
+   await this.audit.record({actorId:accountId,action:'MARINE_ASSET_METADATA_CORRECTED',resource:'MarineAsset',resourceId:id,
+    metadata:{organizationId:asset.organizationId,expectedRevision:input.expectedRevision,reason:input.reason,previous:{name:asset.name,assetType:asset.assetType,passengerCapacity:asset.passengerCapacity},current:{name:updated.name,assetType:updated.assetType,passengerCapacity:updated.passengerCapacity},documentsReturnedForReview:reviewed.map(document=>document.id),activated:false}},tx);
+   return {id:updated.id,name:updated.name,assetType:updated.assetType,passengerCapacity:updated.passengerCapacity,documentsReturnedForReview:reviewed.length,activated:false};
+  });
  }
  private assetIdentity<T extends {documents?:unknown;maintenance?:unknown;readiness?:unknown}>(asset:T){
   const {documents:_docs,maintenance:_maintenance,readiness:_readiness,...identity}=asset;
@@ -315,14 +344,19 @@ export class MarineOperationsService{
  }
  async decideAssetStatus(marineAssetId:string,status:MarineAssetDecision){
   if(!['ACTIVE','SUSPENDED','OUT_OF_SERVICE'].includes(status))throw new BadRequestException('Invalid marine asset status decision.');
-  const asset=await this.db.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true}});
-  if(!asset)throw new NotFoundException('Marine asset not found.');
-  if(status==='ACTIVE'){
-   const readiness=await this.evaluateReadiness(marineAssetId);
-   const blockers=readiness.reasonCodes.filter(code=>code!=='ASSET_NOT_ACTIVE'&&code!=='CALENDAR_RESOURCE_NOT_LINKED');
-   if(blockers.length)throw new BadRequestException('Marine asset cannot be activated until required documents and blocking maintenance are resolved.');
-  }
-  return this.db.marineAsset.update({where:{id:marineAssetId},data:{status}});
+  return this.db.serializable(async tx=>{
+   // Draft edits and activation share the same lock. An activation cannot use
+   // document approvals read before an owner's correction invalidated them.
+   await tx.$queryRaw`SELECT "id" FROM "MarineAsset" WHERE "id"::text=${marineAssetId} FOR UPDATE`;
+   const asset=await tx.marineAsset.findUnique({where:{id:marineAssetId},select:{id:true}});
+   if(!asset)throw new NotFoundException('Marine asset not found.');
+   if(status==='ACTIVE'){
+    const readiness=await this.evaluateReadiness(marineAssetId,undefined,undefined,tx);
+    const blockers=readiness.reasonCodes.filter(code=>code!=='ASSET_NOT_ACTIVE'&&code!=='CALENDAR_RESOURCE_NOT_LINKED');
+    if(blockers.length)throw new BadRequestException('Marine asset cannot be activated until required documents and blocking maintenance are resolved.');
+   }
+   return tx.marineAsset.update({where:{id:marineAssetId},data:{status}});
+  });
  }
  async linkCalendarResource(marineAssetId:string,resourceId:string){
   const [asset,resource]=await Promise.all([this.db.marineAsset.findUnique({where:{id:marineAssetId}}),this.db.calendarResource.findUnique({where:{id:resourceId}})]);

@@ -85,7 +85,13 @@
   "تم منح تفويض التوصية": "Recommendation authority granted",
   "تم سحب تفويض التوصية": "Recommendation authority revoked",
   "الوثائق والتراخيص": "Documents and licenses",
-  "جواز الأصل": "Asset passport"
+  "جواز الأصل": "Asset passport",
+  "تعديل بيانات القارب المسودة": "Edit draft boat details",
+  "سبب تعديل البيانات": "Reason for changing details",
+  "أقر بإعادة الوثائق المعتمدة إلى تدقيق المركز بعد التعديل": "I acknowledge that previously reviewed documents will return to center review after this change",
+  "حفظ بيانات القارب": "Save boat details",
+  "تعديل الاسم والنوع والسعة للمسودة غير المرتبطة بالتقويم. لا يفعّل القارب أو يغيّر رقم التسجيل أو الهيكل.": "Edit the name, type and capacity of an unlinked draft. This does not activate the boat or change its registration or hull number.",
+  "تغيرت بيانات القارب أو وثائقه؛ حدّث الصفحة وراجعها قبل إعادة الحفظ.": "The boat or its documents changed. Refresh and review them before saving again."
 }) || {messageHTML:value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),attribute:(name,text,values=[])=>name+'=\"'+String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))+'\"',message:(text,values=[])=>String(text).replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),setMessage:(node,value)=>(node.textContent=value??''),t:value=>value,label:(text,values=[])=>String(text??'').replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),format:(text,values=[])=>text.replace(/\{(\d+)\}/g,(token,i)=>i<values.length?String(values[i]??''):token),html:(parts,...values)=>parts.map((part,i)=>part+(i<values.length?String(values[i]??''):'')).join(''),bind:()=>{},setHTML:(node,value)=>(node.innerHTML=value),insertHTML:(node,position,value)=>node.insertAdjacentHTML(position,value),setText(node,text,values=[]){return node.textContent=this.format(text,values)},setAttribute(node,name,text,values=[]){node.setAttribute(name,this.format(text,values))}};
 
   // Read live preference per action; missing media support must not animate.
@@ -185,9 +191,25 @@
         <span class="hl-marine-state">${esc(asset.status)}</span></div>
       <p class="hl-marine-note" data-marine-hull>${uiLocale.label('رقم الهيكل: {0}', [asset.hullNumber || uiLocale.t('غير مسجل')])}</p>
       <button type="button" data-asset-passport-kind="MARINE" data-asset-passport-id="${esc(asset.id)}">${uiLocale.label("جواز الأصل")}</button>
+      ${assetEditForm(asset)}
       ${centerPicker(asset)}
       <div class="hl-marine-slots">${Object.keys(documentNames).map(type => documentSlot(type, asset, now)).join('')}</div>
     </article>`;
+  }
+
+  function assetEditForm(asset){
+    const membership=state.memberships.find(member=>member.organization.id===asset.organizationId);
+    if(state.role!=='boat'||membership?.role!=='OWNER'||membership.organization.kind!=='MARINE_OPERATOR'||asset.status!=='DRAFT'||asset.calendarResourceId||!/^[a-f0-9]{64}$/.test(asset.editRevision||''))return '';
+    return uiLocale.html`<details><summary>${uiLocale.label('تعديل بيانات القارب المسودة')}</summary>
+      <p>${uiLocale.label('تعديل الاسم والنوع والسعة للمسودة غير المرتبطة بالتقويم. لا يفعّل القارب أو يغيّر رقم التسجيل أو الهيكل.')}</p>
+      <form class="hl-marine-form" data-marine-asset-edit data-revision="${esc(asset.editRevision)}">
+        <label>${uiLocale.label('الاسم')}<input name="name" required maxlength="120" value="${esc(asset.name)}"></label>
+        <label>${uiLocale.label('النوع')}<select name="assetType">${['DIVE_BOAT','YACHT','RIB','SUPPORT_VESSEL','OTHER'].map(type=>`<option ${type===asset.assetType?'selected':''}>${type}</option>`).join('')}</select></label>
+        <label>${uiLocale.label('سعة الركاب')}<input name="passengerCapacity" type="number" min="1" max="2147483647" step="1" value="${esc(asset.passengerCapacity??'')}"></label>
+        <label>${uiLocale.label('سبب تعديل البيانات')}<input name="reason" required minlength="10" maxlength="1000"></label>
+        <label><input name="confirmed" type="checkbox" required>${uiLocale.label('أقر بإعادة الوثائق المعتمدة إلى تدقيق المركز بعد التعديل')}</label>
+        <button type="submit">${uiLocale.label('حفظ بيانات القارب')}</button>
+      </form></details>`;
   }
 
   function renderBoat(){const orgOptions=state.memberships.map(m=>uiLocale.html`<option value="${esc(m.organization.id)}">${esc(m.organization.displayName)}</option>`).join('');uiLocale.setHTML(content, uiLocale.html`<div class="hl-marine-grid"><form class="hl-marine-card hl-marine-form" data-marine-asset-form><h4>إضافة قارب / أصل بحري</h4><label>الجهة<select name="organizationId" required>${orgOptions}</select></label><label>الاسم<input name="name" required maxlength="120"></label><label>النوع<select name="assetType"><option>DIVE_BOAT</option><option>YACHT</option><option>RIB</option><option>SUPPORT_VESSEL</option><option>OTHER</option></select></label><label>رقم التسجيل<input name="registrationNumber" maxlength="80"></label><label>رقم الهيكل<input name="hullNumber" maxlength="80" autocapitalize="characters" spellcheck="false"></label><label>سعة الركاب<input name="passengerCapacity" type="number" min="1"></label><button class="primary" type="submit" ${orgOptions?'':'disabled'}>حفظ الأصل البحري</button></form><section class="hl-marine-card"><h4>الأصول والوثائق</h4><div data-marine-assets>${state.assets.length?state.assets.map(renderAsset).join(''):uiLocale.html`<p class="hl-marine-note">لا توجد أصول بحرية مرتبطة بعضويتك بعد.</p>`}</div></section></div>`)}
@@ -258,6 +280,11 @@
         const data=Object.fromEntries(fields);if(data.passengerCapacity)data.passengerCapacity=Number(data.passengerCapacity);else delete data.passengerCapacity;
         await request('/marine-operations/assets',{method:'POST',body:JSON.stringify(data)});
         document.dispatchEvent(new CustomEvent('hydroland:marine-assets-changed'));
+      }else if(form.matches('[data-marine-asset-edit]')){
+        const data={name:String(fields.get('name')||'').trim(),assetType:fields.get('assetType'),passengerCapacity:fields.get('passengerCapacity')?Number(fields.get('passengerCapacity')):null,
+          reason:String(fields.get('reason')||'').trim(),confirmed:fields.get('confirmed')==='on',expectedRevision:form.dataset.revision};
+        await request(root,{method:'PATCH',body:JSON.stringify(data)});
+        if(view===generation)document.dispatchEvent(new CustomEvent('hydroland:marine-assets-changed'));
       }else if(form.matches('[data-center-binding]')){
         await request(root+'/review-center',{method:'POST',body:JSON.stringify({centerId:fields.get('centerId')})});
       }else{
@@ -269,7 +296,7 @@
         await request(root+'/documents'+(correction?'/'+encodeURIComponent(form.dataset.correctDoc):''),{method:correction?'PATCH':'POST',body:JSON.stringify(data)});
       }
       if(view===generation)await refresh();
-    }catch(error){if(view===generation)alert(error.message)}finally{button.disabled=false}
+    }catch(error){if(view===generation)alert(error.message==='MARINE_ASSET_EDIT_STALE_REVISION'?uiLocale.t('تغيرت بيانات القارب أو وثائقه؛ حدّث الصفحة وراجعها قبل إعادة الحفظ.'):error.message)}finally{button.disabled=false}
   });
   content.addEventListener('click',async event=>{
     const button=event.target.closest('[data-marine-doc-access],[data-marine-review-access],[data-marine-decision]');if(!button)return;
