@@ -16,7 +16,7 @@ const kinds = ['NATIONAL_LICENSE', 'PROFESSIONAL_LICENSE', 'MEDICAL_EXAM', 'LIAB
 const people = [],
   accounts = [];
 const run = randomUUID();
-let fixture, unrelatedCenter;
+let fixture, unrelatedCenter, selfReviewCenter;
 async function actor(name, roles) {
   const email = name + '-' + run + '@example.invalid';
   const password = randomBytes(24).toString('hex'),
@@ -153,6 +153,21 @@ try {
   assert.deepEqual(final.map((r) => r.kind).sort(), kinds.slice().sort());
   assert(final.every((row) => row.status === 'APPROVED'));
   assert.equal((await call(platform, 'platform')).records.length, 0);
+  // Same-account workspace switch must show a receipt, never grant self-approval.
+  const shared = await actor('instructor-and-center-owner', ['INSTRUCTOR', 'DIVE_CENTER']);
+  selfReviewCenter = await db.organization.create({
+    data: { displayName: 'Synthetic self-review center', kind: 'DIVE_CENTER', status: 'ACTIVE', ownerId: shared.id },
+  });
+  await db.organizationMember.create({
+    data: { organizationId: selfReviewCenter.id, accountId: shared.id, role: 'OWNER', status: 'ACTIVE' },
+  });
+  const selfDocument = await call(shared, 'instructor/NATIONAL_LICENSE/upload', await document('NATIONAL_LICENSE', selfReviewCenter.id));
+  assert.equal(selfDocument.status, 'CENTER_PENDING');
+  const selfCenter = await call(shared, 'center');
+  assert.equal(selfCenter.records.length, 0, 'Self-upload cannot appear in actionable reviewer queue');
+  assert.equal(selfCenter.ownPendingCount, 1, 'Own pending submission must be visible as a safe receipt count');
+  await call(shared, 'center/' + selfDocument.id + '/decision', { decision: 'APPROVE' }, 404);
+  assert.equal((await call(shared, 'instructor')).records[0].status, 'CENTER_PENDING');
   console.log(
     'Passed: four separate PDF submissions, private access, center scope, returns at both stages, independent revisions, final decisions and retry handling.',
   );
@@ -160,6 +175,7 @@ try {
   await db.instructorDocument.deleteMany({ where: { accountId: { in: accounts } } });
   await db.organizationMember.deleteMany({ where: { accountId: { in: accounts } } });
   if (unrelatedCenter) await db.organization.delete({ where: { id: unrelatedCenter.id } });
+  if (selfReviewCenter) await db.organization.delete({ where: { id: selfReviewCenter.id } });
   await fixture?.close();
   await db.session.deleteMany({ where: { accountId: { in: accounts } } });
   await db.roleAssignment.deleteMany({ where: { accountId: { in: accounts } } });

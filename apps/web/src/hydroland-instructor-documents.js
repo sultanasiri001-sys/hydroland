@@ -38,6 +38,10 @@
     'أدخل سبب الإرجاع.': 'Enter a reason for the return.',
     'اختر ملف PDF واحدًا حتى ١٠ ميجابايت.': 'Choose one PDF up to 10 MB.',
     'لا توجد مستندات بانتظار مراجعتك.': 'There are no documents awaiting your review.',
+    'تم استلام مستندات رفعتها من هذا الحساب، ولكن يتطلب اعتمادها حساب مراجع مستقل في المركز.': 'Documents submitted from this account were received, but require a separate authorized center reviewer.',
+    'المستندات المستلمة من حسابك وتنتظر مراجعًا مستقلًا: {0}': 'Documents from your account awaiting an independent reviewer: {0}',
+    'الطلب مرفوع ومحفوظ لدى هيدرولاند؛ لا يمكن لصاحب الملف اعتماده من واجهة المركز.': 'Your upload is saved in HYDROLAND; the document owner cannot approve it from the center workspace.',
+    'تظهر هنا فقط الطلبات التي يحق لهذا الحساب مراجعتها.': 'Only requests this account is authorized to review appear here.',
     'جارٍ التحميل…': 'Loading…',
     'تعذر تنفيذ الطلب. أعد المحاولة.': 'The request could not be completed. Please try again.',
     'تغيّرت حالة المستند. أعد فتح الصفحة.': 'The document changed. Reopen this page.',
@@ -161,6 +165,7 @@
     );
     const feedback = node('p');
     feedback.setAttribute('role', 'status');
+    if (row?.status === 'CENTER_PENDING') article.append(node('p', t('الطلب مرفوع ومحفوظ لدى هيدرولاند؛ لا يمكن لصاحب الملف اعتماده من واجهة المركز.')));
     if (row) displayRecord(view, article, row, feedback);
     if (!row || row.status === 'RETURNED') {
       const form = node('form'),
@@ -295,7 +300,12 @@
             ),
           );
       } else {
-        if (!data.records.length) list.append(node('p', t('لا توجد مستندات بانتظار مراجعتك.')));
+        if (!data.records.length) list.append(node('p', t('لا توجد مستندات بانتظار مراجعتك.')), node('p', t('تظهر هنا فقط الطلبات التي يحق لهذا الحساب مراجعتها.')));
+        if (role === 'center' && Number.isSafeInteger(data.ownPendingCount) && data.ownPendingCount > 0) {
+          const notice = node('p', locale?.format?.(t('المستندات المستلمة من حسابك وتنتظر مراجعًا مستقلًا: {0}'), [data.ownPendingCount]) ?? String(data.ownPendingCount));
+          notice.setAttribute('role', 'status');
+          list.append(notice, node('p', t('تم استلام مستندات رفعتها من هذا الحساب، ولكن يتطلب اعتمادها حساب مراجع مستقل في المركز.')));
+        }
         data.records.forEach((row) => list.append(reviewerCard(view, row)));
       }
     } catch (error) {
