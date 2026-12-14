@@ -1,7 +1,7 @@
 name: A06 provider health monitor
 on:
   schedule:
-    - cron: '3,18,33,48 * * * *'
+    - cron: '3-59/15 * * * *'
   workflow_dispatch:
 
 permissions:
