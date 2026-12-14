@@ -1,0 +1,766 @@
+{
+  "schemaVersion": 1,
+  "scope": "PURPLE3_RENDER_OBSERVATION_READONLY_V1",
+  "sourceCommit": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+  "source": {
+    "tool": "Render list_logs",
+    "resource": "srv-dakelt142hec73aavvsg",
+    "requestedLimit": 100
+  },
+  "window": {
+    "start": "2026-12-13T09:30:00.000Z",
+    "endExclusive": "2026-12-14T09:30:00.000Z"
+  },
+  "hasMore": false,
+  "expectedSlots": 96,
+  "totalRows": 96,
+  "uniqueSlots": 96,
+  "missingSlots": [],
+  "duplicates": 0,
+  "maxLagSeconds": 44.839,
+  "latestProviders": [
+    {
+      "provider": "OBJECT_STORAGE",
+      "state": "AVAILABLE",
+      "category": "SUCCESS",
+      "observedAt": "2026-11-20T23:31:53.606Z"
+    },
+    {
+      "provider": "WEATHER_MARINE",
+      "state": "UNKNOWN",
+      "category": null,
+      "observedAt": null
+    },
+    {
+      "provider": "EMAIL",
+      "state": "UNKNOWN",
+      "category": null,
+      "observedAt": null
+    },
+    {
+      "provider": "PAYMENT_PSP",
+      "state": "UNKNOWN",
+      "category": null,
+      "observedAt": null
+    },
+    {
+      "provider": "AI_MODEL",
+      "state": "UNKNOWN",
+      "category": null,
+      "observedAt": null
+    }
+  ],
+  "samples": [
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T09:30:00.000Z",
+      "sampledAt": "2026-12-13T09:30:43.415Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T09:45:00.000Z",
+      "sampledAt": "2026-12-13T09:45:43.421Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T10:00:00.000Z",
+      "sampledAt": "2026-12-13T10:00:43.427Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T10:15:00.000Z",
+      "sampledAt": "2026-12-13T10:15:43.444Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T10:30:00.000Z",
+      "sampledAt": "2026-12-13T10:30:43.458Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T10:45:00.000Z",
+      "sampledAt": "2026-12-13T10:45:43.478Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T11:00:00.000Z",
+      "sampledAt": "2026-12-13T11:00:43.478Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T11:15:00.000Z",
+      "sampledAt": "2026-12-13T11:15:43.490Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T11:30:00.000Z",
+      "sampledAt": "2026-12-13T11:30:43.532Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T11:45:00.000Z",
+      "sampledAt": "2026-12-13T11:45:43.504Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T12:00:00.000Z",
+      "sampledAt": "2026-12-13T12:00:43.513Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T12:15:00.000Z",
+      "sampledAt": "2026-12-13T12:15:43.515Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T12:30:00.000Z",
+      "sampledAt": "2026-12-13T12:30:43.518Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T12:45:00.000Z",
+      "sampledAt": "2026-12-13T12:45:43.521Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T13:00:00.000Z",
+      "sampledAt": "2026-12-13T13:00:43.527Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T13:15:00.000Z",
+      "sampledAt": "2026-12-13T13:15:43.630Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T13:30:00.000Z",
+      "sampledAt": "2026-12-13T13:30:43.547Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T13:45:00.000Z",
+      "sampledAt": "2026-12-13T13:45:43.560Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T14:00:00.000Z",
+      "sampledAt": "2026-12-13T14:00:43.565Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T14:15:00.000Z",
+      "sampledAt": "2026-12-13T14:15:43.634Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T14:30:00.000Z",
+      "sampledAt": "2026-12-13T14:30:43.579Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T14:45:00.000Z",
+      "sampledAt": "2026-12-13T14:45:43.592Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T15:00:00.000Z",
+      "sampledAt": "2026-12-13T15:00:43.604Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T15:15:00.000Z",
+      "sampledAt": "2026-12-13T15:15:43.740Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T15:30:00.000Z",
+      "sampledAt": "2026-12-13T15:30:43.630Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T15:45:00.000Z",
+      "sampledAt": "2026-12-13T15:45:43.642Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T16:00:00.000Z",
+      "sampledAt": "2026-12-13T16:00:43.652Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T16:15:00.000Z",
+      "sampledAt": "2026-12-13T16:15:43.731Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T16:30:00.000Z",
+      "sampledAt": "2026-12-13T16:30:43.674Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T16:45:00.000Z",
+      "sampledAt": "2026-12-13T16:45:43.683Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T17:00:00.000Z",
+      "sampledAt": "2026-12-13T17:00:43.694Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T17:15:00.000Z",
+      "sampledAt": "2026-12-13T17:15:43.706Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T17:30:00.000Z",
+      "sampledAt": "2026-12-13T17:30:43.718Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T17:45:00.000Z",
+      "sampledAt": "2026-12-13T17:45:43.835Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T18:00:00.000Z",
+      "sampledAt": "2026-12-13T18:00:43.835Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T18:15:00.000Z",
+      "sampledAt": "2026-12-13T18:15:43.751Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T18:30:00.000Z",
+      "sampledAt": "2026-12-13T18:30:43.758Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T18:45:00.000Z",
+      "sampledAt": "2026-12-13T18:45:43.766Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T19:00:00.000Z",
+      "sampledAt": "2026-12-13T19:00:43.769Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T19:15:00.000Z",
+      "sampledAt": "2026-12-13T19:15:43.774Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T19:30:00.000Z",
+      "sampledAt": "2026-12-13T19:30:43.777Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T19:45:00.000Z",
+      "sampledAt": "2026-12-13T19:45:43.794Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T20:00:00.000Z",
+      "sampledAt": "2026-12-13T20:00:43.804Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T20:15:00.000Z",
+      "sampledAt": "2026-12-13T20:15:43.817Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T20:30:00.000Z",
+      "sampledAt": "2026-12-13T20:30:43.934Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T20:45:00.000Z",
+      "sampledAt": "2026-12-13T20:45:43.849Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T21:00:00.000Z",
+      "sampledAt": "2026-12-13T21:00:43.862Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T21:15:00.000Z",
+      "sampledAt": "2026-12-13T21:15:43.875Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T21:30:00.000Z",
+      "sampledAt": "2026-12-13T21:30:43.890Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T21:45:00.000Z",
+      "sampledAt": "2026-12-13T21:45:43.907Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T22:00:00.000Z",
+      "sampledAt": "2026-12-13T22:00:43.918Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T22:15:00.000Z",
+      "sampledAt": "2026-12-13T22:15:44.032Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T22:30:00.000Z",
+      "sampledAt": "2026-12-13T22:30:43.950Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T22:45:00.000Z",
+      "sampledAt": "2026-12-13T22:45:43.965Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T23:00:00.000Z",
+      "sampledAt": "2026-12-13T23:00:43.986Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T23:15:00.000Z",
+      "sampledAt": "2026-12-13T23:15:43.993Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T23:30:00.000Z",
+      "sampledAt": "2026-12-13T23:30:44.040Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-13T23:45:00.000Z",
+      "sampledAt": "2026-12-13T23:45:44.025Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T00:00:00.000Z",
+      "sampledAt": "2026-12-14T00:00:44.045Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T00:15:00.000Z",
+      "sampledAt": "2026-12-14T00:15:44.139Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T00:30:00.000Z",
+      "sampledAt": "2026-12-14T00:30:44.137Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T00:45:00.000Z",
+      "sampledAt": "2026-12-14T00:45:44.056Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T01:00:00.000Z",
+      "sampledAt": "2026-12-14T01:00:44.142Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T01:15:00.000Z",
+      "sampledAt": "2026-12-14T01:15:44.076Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T01:30:00.000Z",
+      "sampledAt": "2026-12-14T01:30:44.135Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T01:45:00.000Z",
+      "sampledAt": "2026-12-14T01:45:44.108Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T02:00:00.000Z",
+      "sampledAt": "2026-12-14T02:00:44.150Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T02:15:00.000Z",
+      "sampledAt": "2026-12-14T02:15:44.179Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T02:30:00.000Z",
+      "sampledAt": "2026-12-14T02:30:44.248Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T02:45:00.000Z",
+      "sampledAt": "2026-12-14T02:45:44.247Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T03:00:00.000Z",
+      "sampledAt": "2026-12-14T03:00:44.278Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T03:15:00.000Z",
+      "sampledAt": "2026-12-14T03:15:44.298Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T03:30:00.000Z",
+      "sampledAt": "2026-12-14T03:30:44.316Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T03:45:00.000Z",
+      "sampledAt": "2026-12-14T03:45:44.348Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T04:00:00.000Z",
+      "sampledAt": "2026-12-14T04:00:44.360Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T04:15:00.000Z",
+      "sampledAt": "2026-12-14T04:15:44.382Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T04:30:00.000Z",
+      "sampledAt": "2026-12-14T04:30:44.433Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T04:45:00.000Z",
+      "sampledAt": "2026-12-14T04:45:44.432Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T05:00:00.000Z",
+      "sampledAt": "2026-12-14T05:00:44.530Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T05:15:00.000Z",
+      "sampledAt": "2026-12-14T05:15:44.473Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T05:30:00.000Z",
+      "sampledAt": "2026-12-14T05:30:44.494Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T05:45:00.000Z",
+      "sampledAt": "2026-12-14T05:45:44.512Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T06:00:00.000Z",
+      "sampledAt": "2026-12-14T06:00:44.534Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T06:15:00.000Z",
+      "sampledAt": "2026-12-14T06:15:44.551Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T06:30:00.000Z",
+      "sampledAt": "2026-12-14T06:30:44.636Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T06:45:00.000Z",
+      "sampledAt": "2026-12-14T06:45:44.574Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T07:00:00.000Z",
+      "sampledAt": "2026-12-14T07:00:44.583Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T07:15:00.000Z",
+      "sampledAt": "2026-12-14T07:15:44.592Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T07:30:00.000Z",
+      "sampledAt": "2026-12-14T07:30:44.604Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T07:45:00.000Z",
+      "sampledAt": "2026-12-14T07:45:44.741Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T08:00:00.000Z",
+      "sampledAt": "2026-12-14T08:00:44.661Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T08:15:00.000Z",
+      "sampledAt": "2026-12-14T08:15:44.685Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T08:30:00.000Z",
+      "sampledAt": "2026-12-14T08:30:44.710Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T08:45:00.000Z",
+      "sampledAt": "2026-12-14T08:45:44.738Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T09:00:00.000Z",
+      "sampledAt": "2026-12-14T09:00:44.839Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    },
+    {
+      "source": "integration.provider.monitor.render",
+      "slotStart": "2026-12-14T09:15:00.000Z",
+      "sampledAt": "2026-12-14T09:15:44.838Z",
+      "missedSlots": 0,
+      "providerStateSnapshot": 0
+    }
+  ],
+  "limits": [
+    "Observation cadence is separate from current provider health.",
+    "OBJECT_STORAGE AVAILABLE refers to an observation on 2026-11-20; the other four provider states are UNKNOWN.",
+    "This log read is not an independent database-ledger query, a production incident drill or human acknowledgement."
+  ],
+  "providerStateSnapshots": [
+    [
+      {
+        "provider": "OBJECT_STORAGE",
+        "state": "AVAILABLE",
+        "category": "SUCCESS",
+        "observedAt": "2026-11-20T23:31:53.606Z"
+      },
+      {
+        "provider": "WEATHER_MARINE",
+        "state": "UNKNOWN",
+        "category": null,
+        "observedAt": null
+      },
+      {
+        "provider": "EMAIL",
+        "state": "UNKNOWN",
+        "category": null,
+        "observedAt": null
+      },
+      {
+        "provider": "PAYMENT_PSP",
+        "state": "UNKNOWN",
+        "category": null,
+        "observedAt": null
+      },
+      {
+        "provider": "AI_MODEL",
+        "state": "UNKNOWN",
+        "category": null,
+        "observedAt": null
+      }
+    ]
+  ]
+}

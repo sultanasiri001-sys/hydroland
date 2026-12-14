@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/production-uptime.yml'
       - 'scripts/a06-monitor-liveness*'
+      - 'scripts/a06-schedule-diagnostics*'
       - 'apps/api/src/health/**'
   push:
     branches:
@@ -33,7 +34,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify scheduled-monitor liveness with isolated evidence
-        run: node --test scripts/a06-monitor-liveness.test.mjs
+        run: node --test scripts/a06-monitor-liveness.test.mjs scripts/a06-schedule-diagnostics.test.mjs
   monitor-liveness:
     if: github.repository == 'sultanasiri001-sys/hydroland' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: monitor-contract

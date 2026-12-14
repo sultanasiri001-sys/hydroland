@@ -1,0 +1,568 @@
+{
+  "schemaVersion": "HYDROLAND_PURPLE3_CL001_GITHUB_SCHEDULE_EVIDENCE_V1",
+  "capturedAt": "2026-12-14T09:43:42Z",
+  "readOnly": true,
+  "sourceCommit": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+  "window": {
+    "start": "2026-12-13T09:30:00.000Z",
+    "endExclusive": "2026-12-14T09:30:00.000Z",
+    "cadenceMinutes": 15,
+    "expectedSlots": 96,
+    "observedSlots": 2,
+    "missingSlots": [
+      "2026-12-13T09:30:00.000Z",
+      "2026-12-13T09:45:00.000Z",
+      "2026-12-13T10:00:00.000Z",
+      "2026-12-13T10:15:00.000Z",
+      "2026-12-13T10:30:00.000Z",
+      "2026-12-13T10:45:00.000Z",
+      "2026-12-13T11:00:00.000Z",
+      "2026-12-13T11:15:00.000Z",
+      "2026-12-13T11:30:00.000Z",
+      "2026-12-13T11:45:00.000Z",
+      "2026-12-13T12:00:00.000Z",
+      "2026-12-13T12:15:00.000Z",
+      "2026-12-13T12:30:00.000Z",
+      "2026-12-13T12:45:00.000Z",
+      "2026-12-13T13:00:00.000Z",
+      "2026-12-13T13:15:00.000Z",
+      "2026-12-13T13:30:00.000Z",
+      "2026-12-13T14:00:00.000Z",
+      "2026-12-13T14:15:00.000Z",
+      "2026-12-13T14:30:00.000Z",
+      "2026-12-13T14:45:00.000Z",
+      "2026-12-13T15:00:00.000Z",
+      "2026-12-13T15:15:00.000Z",
+      "2026-12-13T15:30:00.000Z",
+      "2026-12-13T15:45:00.000Z",
+      "2026-12-13T16:00:00.000Z",
+      "2026-12-13T16:15:00.000Z",
+      "2026-12-13T16:30:00.000Z",
+      "2026-12-13T16:45:00.000Z",
+      "2026-12-13T17:00:00.000Z",
+      "2026-12-13T17:15:00.000Z",
+      "2026-12-13T17:30:00.000Z",
+      "2026-12-13T17:45:00.000Z",
+      "2026-12-13T18:00:00.000Z",
+      "2026-12-13T18:15:00.000Z",
+      "2026-12-13T18:30:00.000Z",
+      "2026-12-13T18:45:00.000Z",
+      "2026-12-13T19:00:00.000Z",
+      "2026-12-13T19:15:00.000Z",
+      "2026-12-13T19:30:00.000Z",
+      "2026-12-13T19:45:00.000Z",
+      "2026-12-13T20:00:00.000Z",
+      "2026-12-13T20:15:00.000Z",
+      "2026-12-13T20:30:00.000Z",
+      "2026-12-13T20:45:00.000Z",
+      "2026-12-13T21:00:00.000Z",
+      "2026-12-13T21:15:00.000Z",
+      "2026-12-13T21:30:00.000Z",
+      "2026-12-13T21:45:00.000Z",
+      "2026-12-13T22:00:00.000Z",
+      "2026-12-13T22:15:00.000Z",
+      "2026-12-13T22:30:00.000Z",
+      "2026-12-13T22:45:00.000Z",
+      "2026-12-13T23:00:00.000Z",
+      "2026-12-13T23:15:00.000Z",
+      "2026-12-13T23:30:00.000Z",
+      "2026-12-13T23:45:00.000Z",
+      "2026-12-14T00:00:00.000Z",
+      "2026-12-14T00:15:00.000Z",
+      "2026-12-14T00:30:00.000Z",
+      "2026-12-14T00:45:00.000Z",
+      "2026-12-14T01:00:00.000Z",
+      "2026-12-14T01:15:00.000Z",
+      "2026-12-14T01:30:00.000Z",
+      "2026-12-14T01:45:00.000Z",
+      "2026-12-14T02:00:00.000Z",
+      "2026-12-14T02:15:00.000Z",
+      "2026-12-14T02:30:00.000Z",
+      "2026-12-14T02:45:00.000Z",
+      "2026-12-14T03:00:00.000Z",
+      "2026-12-14T03:15:00.000Z",
+      "2026-12-14T03:30:00.000Z",
+      "2026-12-14T03:45:00.000Z",
+      "2026-12-14T04:00:00.000Z",
+      "2026-12-14T04:15:00.000Z",
+      "2026-12-14T04:30:00.000Z",
+      "2026-12-14T05:00:00.000Z",
+      "2026-12-14T05:15:00.000Z",
+      "2026-12-14T05:30:00.000Z",
+      "2026-12-14T05:45:00.000Z",
+      "2026-12-14T06:00:00.000Z",
+      "2026-12-14T06:15:00.000Z",
+      "2026-12-14T06:30:00.000Z",
+      "2026-12-14T06:45:00.000Z",
+      "2026-12-14T07:00:00.000Z",
+      "2026-12-14T07:15:00.000Z",
+      "2026-12-14T07:30:00.000Z",
+      "2026-12-14T07:45:00.000Z",
+      "2026-12-14T08:00:00.000Z",
+      "2026-12-14T08:15:00.000Z",
+      "2026-12-14T08:30:00.000Z",
+      "2026-12-14T08:45:00.000Z",
+      "2026-12-14T09:00:00.000Z",
+      "2026-12-14T09:15:00.000Z"
+    ],
+    "coveredSlots": [
+      "2026-12-13T13:45:00.000Z",
+      "2026-12-14T04:45:00.000Z"
+    ]
+  },
+  "workflow": {
+    "id": 417431120,
+    "path": ".github/workflows/a06-provider-watch.yml",
+    "state": "active",
+    "cron": "3,18,33,48 * * * *",
+    "workflowUrl": "https://github.com/sultanasiri001-sys/hydroland/blob/main/.github/workflows/a06-provider-watch.yml",
+    "metadataUrl": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/workflows/417431120"
+  },
+  "pagination": {
+    "source": "repository scheduled-run list; filter workflow_id locally",
+    "requestUrl": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/runs?event=schedule&created=%3E%3D2026-12-13T09%3A00%3A00Z&per_page=100&page=1",
+    "filterCreatedAtOrAfter": "2026-12-13T09:00:00Z",
+    "perPage": 100,
+    "pagesRead": 1,
+    "totalCount": 5,
+    "returnedCount": 5,
+    "complete": true,
+    "providerRunCount": 2,
+    "jobs": [
+      {
+        "runId": 49215813084,
+        "requestUrl": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/runs/49215813084/attempts/1/jobs?per_page=100&page=1",
+        "pagesRead": 1,
+        "perPage": 100,
+        "totalCount": 2,
+        "returnedCount": 2,
+        "complete": true
+      },
+      {
+        "runId": 49118147602,
+        "requestUrl": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/runs/49118147602/attempts/1/jobs?per_page=100&page=1",
+        "pagesRead": 1,
+        "perPage": 100,
+        "totalCount": 2,
+        "returnedCount": 2,
+        "complete": true
+      }
+    ]
+  },
+  "repositoryRuns": [
+    {
+      "id": 49223900359,
+      "name": "Production Uptime Check",
+      "path": ".github/workflows/production-uptime.yml",
+      "workflowId": 366907102,
+      "event": "schedule",
+      "createdAt": "2026-12-14T06:02:14Z",
+      "startedAt": "2026-12-14T06:02:14Z",
+      "updatedAt": "2026-12-14T06:02:52Z",
+      "runAttempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0"
+    },
+    {
+      "id": 49215813084,
+      "name": "A06 provider health monitor",
+      "path": ".github/workflows/a06-provider-watch.yml",
+      "workflowId": 417431120,
+      "event": "schedule",
+      "createdAt": "2026-12-14T04:56:50Z",
+      "startedAt": "2026-12-14T04:56:50Z",
+      "updatedAt": "2026-12-14T04:57:16Z",
+      "runAttempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0"
+    },
+    {
+      "id": 49145766384,
+      "name": "Phase 11 recovery drill",
+      "path": ".github/workflows/phase11-recovery-drill.yml",
+      "workflowId": 368883030,
+      "event": "schedule",
+      "createdAt": "2026-12-13T18:16:41Z",
+      "startedAt": "2026-12-13T18:16:41Z",
+      "updatedAt": "2026-12-13T18:18:36Z",
+      "runAttempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0"
+    },
+    {
+      "id": 49130775130,
+      "name": "Production Uptime Check",
+      "path": ".github/workflows/production-uptime.yml",
+      "workflowId": 366907102,
+      "event": "schedule",
+      "createdAt": "2026-12-13T15:55:54Z",
+      "startedAt": "2026-12-13T15:55:54Z",
+      "updatedAt": "2026-12-13T15:56:24Z",
+      "runAttempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0"
+    },
+    {
+      "id": 49118147602,
+      "name": "A06 provider health monitor",
+      "path": ".github/workflows/a06-provider-watch.yml",
+      "workflowId": 417431120,
+      "event": "schedule",
+      "createdAt": "2026-12-13T13:55:01Z",
+      "startedAt": "2026-12-13T13:55:01Z",
+      "updatedAt": "2026-12-13T13:55:31Z",
+      "runAttempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0"
+    }
+  ],
+  "observations": [
+    {
+      "runId": 49118147602,
+      "runUrl": "https://github.com/sultanasiri001-sys/hydroland/actions/runs/49118147602",
+      "event": "schedule",
+      "attempt": 1,
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+      "runCreatedAt": "2026-12-13T13:55:01Z",
+      "runStartedAt": "2026-12-13T13:55:01Z",
+      "runCompletedAt": "2026-12-13T13:55:31Z",
+      "watchJobId": 151093157008,
+      "watchJobStartedAt": "2026-12-13T13:55:20Z",
+      "watchJobCompletedAt": "2026-12-13T13:55:30Z",
+      "observationStep": {
+        "name": "Observe provider failures and manage incident issues",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-13T13:55:24Z",
+        "completed_at": "2026-12-13T13:55:28Z"
+      },
+      "creationToObservationSeconds": 23,
+      "slotStart": "2026-12-13T13:45:00.000Z"
+    },
+    {
+      "runId": 49215813084,
+      "runUrl": "https://github.com/sultanasiri001-sys/hydroland/actions/runs/49215813084",
+      "event": "schedule",
+      "attempt": 1,
+      "headSha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+      "runCreatedAt": "2026-12-14T04:56:50Z",
+      "runStartedAt": "2026-12-14T04:56:50Z",
+      "runCompletedAt": "2026-12-14T04:57:16Z",
+      "watchJobId": 151405932041,
+      "watchJobStartedAt": "2026-12-14T04:57:04Z",
+      "watchJobCompletedAt": "2026-12-14T04:57:15Z",
+      "observationStep": {
+        "name": "Observe provider failures and manage incident issues",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-14T04:57:10Z",
+        "completed_at": "2026-12-14T04:57:13Z"
+      },
+      "creationToObservationSeconds": 20,
+      "slotStart": "2026-12-14T04:45:00.000Z"
+    }
+  ],
+  "sampledJobs": [
+    {
+      "run": 49215813084,
+      "url": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/runs/49215813084/attempts/1/jobs?per_page=100&page=1",
+      "isError": false,
+      "total_count": 2,
+      "returned": 2,
+      "jobs": [
+        {
+          "id": 151405870003,
+          "run_id": 49215813084,
+          "run_attempt": 1,
+          "head_sha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+          "name": "contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-14T04:56:54Z",
+          "completed_at": "2026-12-14T04:57:01Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:55Z",
+              "completed_at": "2026-12-14T04:56:55Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:55Z",
+              "completed_at": "2026-12-14T04:56:57Z"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:57Z",
+              "completed_at": "2026-12-14T04:56:58Z"
+            },
+            {
+              "name": "Validate monitor behavior with synthetic fixtures",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:58Z",
+              "completed_at": "2026-12-14T04:56:58Z"
+            },
+            {
+              "name": "Post Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:58Z",
+              "completed_at": "2026-12-14T04:56:58Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:58Z",
+              "completed_at": "2026-12-14T04:56:59Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:56:59Z",
+              "completed_at": "2026-12-14T04:56:59Z"
+            }
+          ]
+        },
+        {
+          "id": 151405932041,
+          "run_id": 49215813084,
+          "run_attempt": 1,
+          "head_sha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+          "name": "watch",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-14T04:57:04Z",
+          "completed_at": "2026-12-14T04:57:15Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:04Z",
+              "completed_at": "2026-12-14T04:57:05Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:05Z",
+              "completed_at": "2026-12-14T04:57:09Z"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:09Z",
+              "completed_at": "2026-12-14T04:57:10Z"
+            },
+            {
+              "name": "Observe provider failures and manage incident issues",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:10Z",
+              "completed_at": "2026-12-14T04:57:13Z"
+            },
+            {
+              "name": "Post Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:13Z",
+              "completed_at": "2026-12-14T04:57:13Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:13Z",
+              "completed_at": "2026-12-14T04:57:13Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-14T04:57:13Z",
+              "completed_at": "2026-12-14T04:57:13Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 49118147602,
+      "url": "https://api.github.com/repos/sultanasiri001-sys/hydroland/actions/runs/49118147602/attempts/1/jobs?per_page=100&page=1",
+      "isError": false,
+      "total_count": 2,
+      "returned": 2,
+      "jobs": [
+        {
+          "id": 151093076573,
+          "run_id": 49118147602,
+          "run_attempt": 1,
+          "head_sha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+          "name": "contract",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-13T13:55:04Z",
+          "completed_at": "2026-12-13T13:55:16Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:05Z",
+              "completed_at": "2026-12-13T13:55:06Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:06Z",
+              "completed_at": "2026-12-13T13:55:10Z"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:10Z",
+              "completed_at": "2026-12-13T13:55:14Z"
+            },
+            {
+              "name": "Validate monitor behavior with synthetic fixtures",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:14Z",
+              "completed_at": "2026-12-13T13:55:15Z"
+            },
+            {
+              "name": "Post Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:15Z",
+              "completed_at": "2026-12-13T13:55:15Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:15Z",
+              "completed_at": "2026-12-13T13:55:15Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:15Z",
+              "completed_at": "2026-12-13T13:55:15Z"
+            }
+          ]
+        },
+        {
+          "id": 151093157008,
+          "run_id": 49118147602,
+          "run_attempt": 1,
+          "head_sha": "ac1df2f83ec390a67fc8c65fd0d6842ecefcd7f0",
+          "name": "watch",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-13T13:55:20Z",
+          "completed_at": "2026-12-13T13:55:30Z",
+          "steps": [
+            {
+              "name": "Set up job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:20Z",
+              "completed_at": "2026-12-13T13:55:21Z"
+            },
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:21Z",
+              "completed_at": "2026-12-13T13:55:23Z"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:23Z",
+              "completed_at": "2026-12-13T13:55:24Z"
+            },
+            {
+              "name": "Observe provider failures and manage incident issues",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:24Z",
+              "completed_at": "2026-12-13T13:55:28Z"
+            },
+            {
+              "name": "Post Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:28Z",
+              "completed_at": "2026-12-13T13:55:28Z"
+            },
+            {
+              "name": "Post Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:28Z",
+              "completed_at": "2026-12-13T13:55:28Z"
+            },
+            {
+              "name": "Complete job",
+              "status": "completed",
+              "conclusion": "success",
+              "started_at": "2026-12-13T13:55:28Z",
+              "completed_at": "2026-12-13T13:55:28Z"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "interObservationGapSeconds": 54106,
+    "interObservationGap": "15h 1m 46s",
+    "workflowExecutionQueueDelaySeconds": [
+      {
+        "runId": 49118147602,
+        "delay": 0
+      },
+      {
+        "runId": 49215813084,
+        "delay": 0
+      }
+    ],
+    "latestObservationAgeAtWindowEndSeconds": 16370
+  },
+  "interpretation": [
+    "Two successful original scheduled watch-step observations cover 2 of 96 UTC quarter-hour slots; 94 remain missing.",
+    "Observed workflow creation and start times match in both runs; observation begins 20 and 23 seconds after creation. The long gap is not explained by those jobs' execution duration.",
+    "No run record for each absent cron time is present in the fully returned bounded API listing. GitHub-internal trigger/drop reasons are not exposed by this evidence.",
+    "The workflow is active, cron already avoids the beginning of the hour, and observed contract/watch jobs succeeded.",
+    "Do not replace external missing slots with Render, workflow_dispatch or rerun evidence. Do not infer provider health or human acknowledgement."
+  ],
+  "documentedPossibilities": {
+    "url": "https://docs.github.com/en/actions/how-tos/troubleshoot-workflows.md",
+    "scheduleGuidance": "Scheduled events can be delayed under high loads; some queued jobs may be dropped. Scheduling at another time of the hour decreases the chance of delay.",
+    "actorGuidance": "An enabled scheduled workflow may stop if its associated actor is suspended, deleted or deprovisioned; a user with write access can change cron to restart it.",
+    "causalLimit": "These are general documented possibilities, not verified causes for this repository."
+  },
+  "correctionAssessment": "No code correction is justified by this evidence alone. Re-enabling is inapplicable (state active); shifting provider cron solely to avoid top-of-hour load is already done. Keep CL-001 open; investigate scheduler delivery with the repository owner/GitHub using these run IDs. A reliable external scheduler/trust-path change requires an explicit source decision and cannot be called a repair of historical GitHub slots.",
+  "collectionLimitation": "Completeness applies only to the requested run-creation query. A run created before 2026-12-13T09:00:00Z and delayed into the observation window is outside this query. Missing slots mean observation coverage not established by these retained records, not proof of absent execution across all historical runs."
+}
